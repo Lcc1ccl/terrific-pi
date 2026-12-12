@@ -10,6 +10,7 @@ export interface StatuslineGlyphs {
 	worktree: string;
 	folder: string;
 	context: string;
+	compactions: string;
 	runtime: string;
 	speed: string;
 	latency: string;
@@ -36,16 +37,18 @@ export interface StatuslineGlyphs {
 	duration: string;
 }
 
+const REFRESH = ""; // nf-fa-refresh (U+F021)
+
 const GLYPHS: Record<ResolvedIconMode, StatuslineGlyphs> = {
 	emoji: {
-		branch: "⑂", worktree: "🌳", folder: "📁", context: "🪟",
+		branch: "⑂", worktree: "🌳", folder: "📁", context: "🪟", compactions: "🔄",
 		runtime: "⚙", speed: "🚀", latency: "⏳", done: "✓", input: "🔼", output: "🔽",
 		cache: "🎯", cost: "$", stall: "⚠", ahead: "↑", behind: "↓", diverged: "⇕", conflicted: "=",
 		stashed: "≡", modified: "!", staged: "+", untracked: "?", renamed: "→", deleted: "✗",
 		fast: "⚡", quota: "📊", success: "✓", error: "✗", duration: "🕒",
 	},
 	plain: {
-		branch: "", worktree: "git", folder: "", context: "context",
+		branch: "", worktree: "git", folder: "", context: "context", compactions: REFRESH,
 		runtime: "runtime", speed: "TPS", latency: "TTFT", done: "run", input: "in", output: "out",
 		cache: "cache", cost: "$", stall: "stall", ahead: "ahead ", behind: "behind ", diverged: "diverged ",
 		conflicted: "conflict ", stashed: "stash ", modified: "modified ", staged: "staged ", untracked: "untracked ",
@@ -53,14 +56,14 @@ const GLYPHS: Record<ResolvedIconMode, StatuslineGlyphs> = {
 		fast: "fast", quota: "usage", success: "ok", error: "error", duration: "time",
 	},
 	nerd: {
-		branch: "", worktree: "", folder: "", context: "",
+		branch: "", worktree: "", folder: "", context: "", compactions: REFRESH,
 		runtime: "", speed: "󰓅", latency: "", done: "", input: "", output: "",
 		cache: "", cost: "", stall: "", ahead: "↑", behind: "↓", diverged: "⇕", conflicted: "=",
 		stashed: "$", modified: "!", staged: "+", untracked: "?", renamed: "»", deleted: "✘",
 		fast: "", quota: "󰓎", success: "", error: "", duration: "",
 	},
 	ascii: {
-		branch: "@", worktree: "*", folder: "/", context: "[]",
+		branch: "@", worktree: "*", folder: "/", context: "[]", compactions: "@",
 		runtime: "R", speed: ">", latency: "~", done: "+", input: "^", output: "v",
 		cache: "c", cost: "$", stall: "!", ahead: "^", behind: "v", diverged: "^v", conflicted: "=",
 		stashed: "S", modified: "!", staged: "A", untracked: "?", renamed: "r", deleted: "x",

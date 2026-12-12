@@ -49,7 +49,7 @@ test("public examples keep safe defaults and omit device-only configuration", ()
 	assert.deepEqual(statusline.lines, {
 		line0: ["mode", "session", "path", "branch", "branchDiff"],
 		line1: ["state", "progress", "model", "fast", "duration", "runTtft"],
-		line2: ["contextBar", "cache", "tokens", "cost"],
+		line2: ["contextBar", "compactions", "cache", "tokens", "cost"],
 		line3: [],
 		line4: [],
 	});

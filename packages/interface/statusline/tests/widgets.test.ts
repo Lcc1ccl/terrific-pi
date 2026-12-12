@@ -28,6 +28,7 @@ const baseSnapshot: StatusSnapshot = {
 	fast: "",
 	tokens: { input: 1500, output: 800, cacheRead: 4000, cacheWrite: 500 },
 	cost: 0.42,
+	compactions: 2,
 	context: { tokens: 40_000, contextWindow: 100_000, percent: 40 },
 	branch: "main",
 	branchDiff: { additions: 12, deletions: 3 },
@@ -37,6 +38,17 @@ const baseSnapshot: StatusSnapshot = {
 };
 
 describe("buildWidgetSegments", () => {
+	it("keeps the refresh symbol for compactions even in minimal mode", () => {
+		for (const [iconMode, symbol] of [["plain", ""], ["nerd", ""], ["ascii", "@"], ["emoji", "🔄"]] as const) {
+			for (const minimal of [true, false]) {
+				const [segment] = buildWidgetSegments(baseSnapshot, {
+					...DEFAULT_CONFIG, iconMode, minimal, lines: line1(["compactions"]),
+				});
+				assert.equal(segment?.text, `${symbol} 2`);
+			}
+		}
+	});
+
 	it("locks default widget text sequence (characterization)", () => {
 		const segments = buildWidgetSegments(baseSnapshot, DEFAULT_CONFIG);
 		assert.deepEqual(
@@ -52,6 +64,7 @@ describe("buildWidgetSegments", () => {
 				"fast",
 				"duration",
 				"contextBar",
+				"compactions",
 				"cache",
 				"tokens",
 				"cost",
@@ -69,6 +82,7 @@ describe("buildWidgetSegments", () => {
 				"",
 				" 12s / 1m45s",
 				" [███░░░░░] 40%",
+				" 2",
 				" 66.7%",
 				" 1.5K   800",
 				"$0.42",

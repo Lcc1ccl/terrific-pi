@@ -6,7 +6,7 @@ This document is the current capability map for the core `terrific-pi` distribut
 
 | Domain | Package | Entry | Responsibility |
 |---|---|---|---|
-| Interface | statusline | `/statusline`, automatic footer | Sole status-widget owner; model/editor metadata, usage, settled-run metrics/notification, context, Git, runtime, and footer layout |
+| Interface | statusline | `/statusline`, automatic footer | Sole status-widget owner; model/editor metadata, usage, settled-run metrics/notification, context, active-branch compaction count, Git, runtime, and footer layout |
 | Interface | appearance | `/appearance`, startup | Header and editor surfaces only |
 | Interface | taskboard | `/taskboard`, `/taskboard inspect`, `process_update` | Structured task milestones, stable step telemetry, monotonic state, and a budgeted task HUD |
 | Interface | presentation | `/presentation`, automatic renderers | OMP/classic assistant, user, and tool transcript projection; system entries and file receipts |

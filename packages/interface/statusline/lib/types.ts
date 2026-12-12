@@ -33,6 +33,7 @@ export type WidgetId =
 	| "cost"
 	| "context"
 	| "contextBar"
+	| "compactions"
 	| "branch"
 	| "branchDiff"
 	| "progress"
@@ -106,6 +107,7 @@ export const WIDGET_PRIORITY: Record<WidgetId, number> = {
 	branchDiff: 25,
 	context: 20,
 	contextBar: 15,
+	compactions: 45,
 	quota: 22,
 	branch: 10,
 	model: 8,
@@ -184,6 +186,7 @@ export interface StatusSnapshot {
 	fast?: string;
 	tokens: TokenTotals;
 	cost: number;
+	compactions: number;
 	context?: ContextUsageView;
 	branch?: string | null;
 	branchDiff?: BranchChangeStats;

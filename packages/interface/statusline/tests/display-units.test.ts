@@ -17,6 +17,7 @@ const snapshot: StatusSnapshot = {
 	hasReasoning: true,
 	tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 	cost: 0,
+	compactions: 0,
 	worktree: {
 		branch: "feature/迁移-very-long-branch",
 		oid: "abcdef1234567890",

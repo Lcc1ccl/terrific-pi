@@ -569,6 +569,7 @@ export default function statusline(pi: ExtensionAPI) {
 					fast: fastStatus ? sanitizeStatus(fastStatus) || undefined : undefined,
 					tokens: usage.tokens,
 					cost: usage.cost,
+					compactions: usage.compactions,
 					context: context
 						? {
 							tokens: context.tokens,

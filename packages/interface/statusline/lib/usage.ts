@@ -5,6 +5,7 @@ import type { TokenTotals } from "./types.ts";
 export interface SessionUsageTotals {
 	tokens: TokenTotals;
 	cost: number;
+	compactions: number;
 }
 
 type BranchEntry = {
@@ -33,8 +34,10 @@ export function aggregateSessionUsage(
 	let cacheRead = 0;
 	let cacheWrite = 0;
 	let cost = 0;
+	let compactions = 0;
 
 	for (const entry of entries) {
+		if (entry.type === "compaction") compactions++;
 		if (entry.type !== "message" || entry.message?.role !== "assistant") continue;
 		const message = entry.message;
 		const usage = message.usage;
@@ -61,5 +64,6 @@ export function aggregateSessionUsage(
 	return {
 		tokens: { input, output, cacheRead, cacheWrite },
 		cost,
+		compactions,
 	};
 }

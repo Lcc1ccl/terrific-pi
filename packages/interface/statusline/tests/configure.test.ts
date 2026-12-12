@@ -78,6 +78,13 @@ describe("widget line editor operations", () => {
 		assert.deepEqual(enabledLines(editor, enabled), lines({ line0: ["model"], line3: ["state"] }));
 	});
 
+	it("leaves explicitly placed compactions on the user's line, even when disabled", () => {
+		const order = lines({ line2: ["contextBar"], line4: ["compactions"] });
+		const widgets = flattenWidgetLines(order);
+		assert.deepEqual(initialEditorLines(lines({ line2: ["contextBar"] }), widgets, order), order);
+		assert.deepEqual(initialEditorLines(order, widgets, lines({ line2: ["contextBar"] })), order);
+	});
+
 	it("restores disabled widgets from persisted editor lines", () => {
 		const configured = lines({ line1: ["path"] });
 		const persisted = lines({ line0: ["model"], line1: ["path"] });

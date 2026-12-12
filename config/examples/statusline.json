@@ -17,6 +17,7 @@
     ],
     "line2": [
       "contextBar",
+      "compactions",
       "cache",
       "tokens",
       "cost"
@@ -52,6 +53,7 @@
     ],
     "line2": [
       "contextBar",
+      "compactions",
       "cache",
       "tokens",
       "cost",
