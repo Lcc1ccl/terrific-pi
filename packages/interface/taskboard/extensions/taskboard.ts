@@ -15,6 +15,7 @@ import {
 	createPersistedState,
 	createTombstone,
 	interruptSnapshot,
+	isPersistedTaskboardState,
 	isProcessSnapshot,
 	isProcessUpdateErrorMessage,
 	normalizeProcessUpdate,
@@ -160,6 +161,7 @@ export default function taskboard(pi: ExtensionAPI) {
 	let maxPanelLines = initialConfig.maxPanelLines;
 	let goal: BranchGoal | undefined;
 	let history: ProcessSnapshot[] = [];
+	let restoredLegacyReceipt: string | undefined;
 	const rejected = new Map<string, { reason: string; count: number; first: string }>();
 	let lastRejected: { reason: string; count: number; first: string } | undefined;
 	let phaseReminder = "";
@@ -319,10 +321,16 @@ export default function taskboard(pi: ExtensionAPI) {
 		telemetryDirty = false;
 	};
 
-	const isCurrentWidgetSnapshot = (details: unknown): boolean => widgetMounted
-		&& Boolean(state.snapshot)
-		&& isProcessSnapshot(details)
-		&& snapshotFingerprint(details) === snapshotFingerprint(state.snapshot!);
+	const isCurrentWidgetSnapshot = (details: unknown): boolean => {
+		const current = state.snapshot;
+		if (!widgetMounted || !current || !isProcessSnapshot(details)) return false;
+		const key = snapshotFingerprint(details);
+		if (key === snapshotFingerprint(current)) return true;
+		return !details.phase && current.phase?.index === 1 && current.phase.goalId === goal?.id
+			&& key === restoredLegacyReceipt
+			&& details.steps.every((step, index) => !step.id || step.id === current.steps[index]?.id)
+			&& key === snapshotFingerprint({ ...current, phase: undefined });
+	};
 
 	const appendSystemState = (next: PersistedTaskboardState, ctx: ExtensionContext): boolean => {
 		try {
@@ -376,6 +384,25 @@ export default function taskboard(pi: ExtensionAPI) {
 		const legacy = state.snapshot && !state.snapshot.phase;
 		if (state.snapshot) restorePhase(entries, state.snapshot, goal);
 		if (legacy && state.snapshot?.phase) restored.migrated = true;
+		// The migration appends a tagged board, but the old tool result stays untagged.
+		// Check its original branch owner on every restore, never during rendering.
+		restoredLegacyReceipt = undefined;
+		if (state.snapshot?.phase?.index === 1) {
+			const key = snapshotFingerprint({ ...state.snapshot, phase: undefined });
+			for (let i = entries.length - 1; i >= 0; i--) {
+				const entry = entries[i]!;
+				if (entry.type !== "custom" || entry.customType !== TASKBOARD_ENTRY_TYPE) continue;
+				if (!isPersistedTaskboardState(entry.data) || !entry.data.snapshot) break;
+				const prior = entry.data.snapshot;
+				if (prior.updatedAt !== state.snapshot.updatedAt || prior.startedAt !== state.snapshot.startedAt) break;
+				if (prior.phase) continue;
+				const owner = branchGoal(entries.slice(0, i));
+				if (owner?.status === "active" && owner.id === state.snapshot.phase.goalId && snapshotFingerprint(prior) === key) {
+					restoredLegacyReceipt = key;
+				}
+				break;
+			}
+		}
 		history = phaseHistory(entries, state.snapshot?.phase);
 		syncGoal(ctx);
 		control = { requestStarted: false };

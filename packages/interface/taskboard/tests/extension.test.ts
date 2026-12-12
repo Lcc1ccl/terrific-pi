@@ -675,6 +675,31 @@ describe("Goal phases", () => {
 	const goal = (status = "active", id = "g1") => ({ type: "custom", customType: "pi-goal", data: { goal: { version: 1, id, status } } });
 	const resume = { role: "custom", customType: "pi-goal-event", details: { kind: "continuation" } };
 
+	it("deduplicates a legacy blocked receipt across two goal restores only for the same first phase", async () => {
+		const snapshot = normalizeProcessUpdate({ ...runningInput(), status: "blocked", blocker: "请选择日期格式" }, undefined, 1_000);
+		const stored = createPersistedState(snapshot, "compact");
+		const branch = [goal(), { type: "custom", customType: TASKBOARD_ENTRY_TYPE, data: stored }];
+		const legacy = stored.snapshot!;
+		assert.ok(legacy.steps.every(step => step.id));
+		for (let pass = 0; pass < 2; pass++) {
+			const h = createHarness({ branch });
+			await h.emit("session_start", { reason: "resume" });
+			const render = (details: typeof legacy, expanded = false) => h.tool.renderResult(
+				{ content: [], details }, { expanded }, theme, { isError: false },
+			).render(48);
+			assert.match(h.currentWidget.render(48, 16).join(""), /请选择日期格式/);
+			assert.deepEqual(render(legacy), []);
+			assert.match(render(legacy, true).join(""), /请选择日期格式/);
+			assert.ok(render({ ...legacy, updatedAt: 1_001 }).length);
+			assert.ok(render({ ...legacy, phase: { goalId: "g1", index: 2 } }).length);
+			assert.ok(render({ ...legacy, phase: { goalId: "g2", index: 1 } }).length);
+			assert.ok(render({ ...legacy, steps: legacy.steps.map(step => ({ ...step, id: `other-${step.id}` })) }).length);
+			assert.equal(legacy.phase, undefined);
+			assert.equal(latestSnapshot(h.entries)?.phase?.index, 1);
+			branch.splice(0, branch.length, ...h.entries);
+		}
+	});
+
 	it("accepts 22 of 23 follow-up updates, keeps the blocker and rejects the double-active step", async () => {
 		const h = createHarness({ branch: [goal()] });
 		await h.emit("session_start");
