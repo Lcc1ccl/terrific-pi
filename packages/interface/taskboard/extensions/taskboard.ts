@@ -45,6 +45,8 @@ const PROMPT_GUIDELINES = [
 	"Use process_update for work with at least three meaningful user-visible steps; skip it for simple answers or one-step work.",
 	"Call process_update only when the task starts, a step changes, work blocks, or the task completes; never use it to narrate private reasoning.",
 	"In process_update, report the current truthful snapshot; batch completion is accepted atomically.",
+	"For process_update, use terminal columns (typically CJK = 2, ASCII = 1). Default/expanded limits: title 20/32, steps[].text 24/40, update 36/60, verification 36/60, blocker 40/72.",
+	"In process_update, use the shortest clear wording. Exceed the default only to preserve a key subject, action, outcome, or qualifier. Never omit failures, blockers, or unverified results to fit.",
 	"Keep process_update to at most five outcome-oriented steps and mark completed only after requested verification is actually run.",
 	"In process_update, use status waiting when paused for a subagent or external process; use blocked when user input is required.",
 	"When the presentation file ledger is active, do not repeat ordinary file artifacts in process_update; keep tests, screenshots, URLs, commits, and reports when useful.",

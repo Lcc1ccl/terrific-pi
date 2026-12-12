@@ -268,6 +268,12 @@ describe("taskboard registration and tool", () => {
 		assert.equal(harness.tool.executionMode, "sequential");
 		assert.equal(harness.tool.renderShell, "self");
 		assert.ok(harness.tool.promptGuidelines.every((line: string) => line.includes("process_update")));
+		const rules = harness.tool.promptGuidelines.join("\n");
+		for (const budget of ["title 20/32", "steps[].text 24/40", "update 36/60", "verification 36/60", "blocker 40/72"]) {
+			assert.ok(rules.includes(budget), budget);
+		}
+		assert.match(rules, /terminal columns.*CJK.*2.*ASCII.*1/);
+		assert.match(rules, /failures, blockers, or unverified results/);
 		assert.ok(harness.tool.promptGuidelines.some((line: string) => /batch completion.*accepted atomically/i.test(line)));
 		assert.ok(harness.command);
 		assert.equal(harness.processAlias, undefined);

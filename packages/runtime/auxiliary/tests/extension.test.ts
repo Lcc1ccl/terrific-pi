@@ -340,7 +340,9 @@ describe("auxiliary extension registration", () => {
 		const notifications: string[] = [];
 		const entries: any[] = [];
 		let titleCalls = 0;
+		let titlePrompt = "";
 		(AuxiliaryRuntime.prototype as any).call = (request: any) => new Promise((_resolve, reject) => {
+			titlePrompt = request.systemPrompt;
 			titleCalls += 1;
 			request.signal.addEventListener("abort", () => {
 				queueMicrotask(() => {
@@ -392,6 +394,8 @@ describe("auxiliary extension registration", () => {
 
 			hooks.get("agent_settled")?.[0]({}, ctx);
 			assert.equal(titleCalls, 2);
+			assert.match(titlePrompt, /12 terminal columns.*24 columns only if/s);
+			assert.match(titlePrompt, /CJK.*2.*ASCII.*1/);
 			await hooks.get("session_shutdown")?.[0]({}, ctx);
 			assert.equal(entries.some((entry) => entry.id === "title-aborted-2"), true);
 			assert.equal(notifications.filter((message) => message.startsWith("Aux turn")).length, 2);
