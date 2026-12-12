@@ -38,7 +38,8 @@ function fixture(path, scenario) {
   message('user', { content: text('Update the calendar · 调整日期显示') });
   if (scenario === 'phase' || scenario === 'continued') {
     const phase = { goalId: 'gate-goal', index: 1 };
-    custom('pi-goal', { goal: { version: 1, id: phase.goalId, status: 'active' } });
+    custom('pi-goal', { goal: { version: 1, id: phase.goalId, status: 'active', objective: '回归测试',
+      tokenBudget: null, tokensUsed: 0, timeUsedSeconds: 0, createdAt: time, updatedAt: time } });
     const snapshot = { version: 1, phase, title: 'Folderit · 官网发布与长文件名回归测试', status: 'completed', artifacts: [],
       startedAt: time, updatedAt: time, verification: '首轮检查通过',
       steps: ['检查', '更新', '保存', '回归', '验收'].map(text => ({ text, status: 'done' })) };
@@ -135,6 +136,7 @@ async function check(theme, scenario, mode) {
         assert.match(pane, /Reported: 12 tests passed/);
       } else {
         assert.match(pane, /! Blocked/);
+        assert.equal(pane.split('请选择日期格式').length - 1, 1, pane);
         assert.match(pane, /Read failed.*date.ts.*ENOENT/);
         assert.match(pane, /Calendar ready for review/);
         const summary = /Search formatDate.*Read 2 files/;
@@ -169,6 +171,7 @@ async function check(theme, scenario, mode) {
         await delay(180);
         const folded = await wait(reason);
         assert.match(folded, /▸/);
+        assert.doesNotMatch(folded, /NaN/);
         assert.doesNotMatch(folded, /✓ Done/);
         if (width <= 32 && height === 14 && !first) shot('continued-folded', width, height);
         if (mode === 'fullscreen') {

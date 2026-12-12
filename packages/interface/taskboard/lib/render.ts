@@ -178,7 +178,7 @@ function compactSummary(state: TaskboardRenderState, width: number, theme: Proce
 		// Never abbreviate a decision or an action just to make room for a timer.
 		const step = fitFact(current.text, width, current.text);
 		const timer = elapsed === undefined ? "" : formatElapsed(elapsed);
-		const timed = timer && visibleWidth(step + timer) < width ? alignColumns(step, timer, width) : step;
+		const timed = alignColumns(step, timer, width);
 		const lines = [header, theme.bold(timed)];
 		const detail = detailLine(snapshot);
 		if (detail) {
@@ -242,11 +242,10 @@ function modelSummary(models: readonly string[]): string {
 }
 
 function alignColumns(left: string, right: string, width: number): string {
-	if (!right) return truncateToWidth(left, width);
 	const rightWidth = visibleWidth(right);
-	if (rightWidth + 5 >= width) return truncateToWidth(`${left} · ${right}`, width);
-	const boundedLeft = truncateToWidth(left, width - rightWidth - 1, "…");
-	return `${boundedLeft}${" ".repeat(Math.max(1, width - visibleWidth(boundedLeft) - rightWidth))}${right}`;
+	const leftWidth = visibleWidth(left);
+	if (!right || leftWidth + rightWidth >= width) return truncateToWidth(left, width, "…");
+	return `${left}${" ".repeat(width - leftWidth - rightWidth)}${right}`;
 }
 
 function boxRow(content: string, width: number, theme: ProcessTheme): string {
@@ -379,9 +378,10 @@ function detailPanelLines(
 	const currentMetric = telemetryForStep(snapshot, state.telemetry, current);
 	const totalElapsed = formatElapsed(totalElapsedMs(state.telemetry, state.now));
 	const currentElapsed = formatElapsed(stepElapsedMs(currentMetric, state.now));
+	const fact = (label: string, text: string) => fitFact(`${label}: ${text}`, width - 2, text);
 	const items: PanelItem[] = [
 		{ kind: "detail", order: 10, priority: 6, text: ` Time: total ${totalElapsed}${current ? ` · current ${currentElapsed}` : ""}` },
-		...(current ? [{ kind: "detail" as const, order: 11, priority: 6, text: ` Current: ${current.text}` }] : []),
+		...(current ? [{ kind: "detail" as const, order: 11, priority: 6, text: fact("Current", current.text) }] : []),
 		...snapshot.steps.map((step, index) => ({
 			kind: "step" as const,
 			order: 20 + index,
@@ -395,9 +395,9 @@ function detailPanelLines(
 				Math.max(0, width - 2),
 			),
 		})),
-		...(snapshot.blocker ? [{ kind: "detail" as const, order: 30, priority: 1, text: ` Need: ${snapshot.blocker}` }] : []),
-		...(snapshot.verification ? [{ kind: "detail" as const, order: 31, priority: 3, text: ` Verification: ${snapshot.verification}` }] : []),
-		...(snapshot.update ? [{ kind: "detail" as const, order: 32, priority: 3, text: ` Update: ${snapshot.update}` }] : []),
+		...(snapshot.blocker ? [{ kind: "detail" as const, order: 30, priority: 1, text: fact("Need", snapshot.blocker) }] : []),
+		...(snapshot.verification ? [{ kind: "detail" as const, order: 31, priority: 3, text: fact("Verification", snapshot.verification) }] : []),
+		...(snapshot.update ? [{ kind: "detail" as const, order: 32, priority: 3, text: fact("Update", snapshot.update) }] : []),
 		...(snapshot.artifacts.length > 0 ? [{
 			kind: "detail" as const,
 			order: 33,

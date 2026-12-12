@@ -857,6 +857,13 @@ describe("request, branch, and context lifecycle", () => {
 		const migrated = harness.entries.at(-1)?.data;
 		assert.ok(migrated.snapshot.steps.every((step: { id?: string }) => step.id));
 		assert.deepEqual(migrated.telemetry.steps.map((step: { id?: string }) => step.id), migrated.snapshot.steps.map((step: { id?: string }) => step.id));
+		const render = (details: typeof snapshot, expanded = false) => harness.tool.renderResult(
+			{ content: [], details }, { expanded }, theme, { isError: false },
+		).render(48);
+		assert.deepEqual(render(snapshot), []);
+		assert.match(render(snapshot, true).join("\n"), /Implement process view/);
+		assert.ok(render({ ...snapshot, updatedAt: snapshot.updatedAt + 1 }).length);
+		assert.ok(render({ ...snapshot, phase: { goalId: "g", index: 1 } }).length);
 	});
 
 	it("pauses a stale running timer when restoring an idle session", async () => {

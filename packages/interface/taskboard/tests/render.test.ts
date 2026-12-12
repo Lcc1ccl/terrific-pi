@@ -302,6 +302,21 @@ describe("formatTaskboardLines", () => {
 		assert.doesNotMatch(lines.join("\n"), /\btok\b|\d+t\b|LLM turns/);
 	});
 
+	it("keeps the decision and current step ahead of labels and timing in 48 columns", () => {
+		const blocker = "请确认生产环境每个附件上传上限是否为50MB";
+		const action = "请核对生产环境每个附件上传上限为50MB";
+		const task = snapshot({ status: "blocked", blocker, phase: { goalId: "g", index: 2 } });
+		task.steps[1]!.text = action;
+		const metrics = telemetry();
+		metrics.steps[1]!.text = action;
+		const hud = state({ snapshot: task, telemetry: metrics });
+		assert.ok(formatTaskboardLines(hud, 48, plainTheme, 24).join("").includes(blocker));
+		const open = formatTaskboardLines({ ...hud, expanded: true }, 48, plainTheme, 24);
+		assertFits(open, 48);
+		assert.ok(open.some(line => line.includes(blocker)));
+		assert.ok(open.some(line => line.includes(`● ${action}`)));
+	});
+
 	it("keeps step elapsed time visible with a long model identifier", () => {
 		const model = `provider/${"model-".repeat(30)}`;
 		const base = telemetry();

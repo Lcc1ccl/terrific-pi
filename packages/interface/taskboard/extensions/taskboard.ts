@@ -60,8 +60,10 @@ function cloneSnapshot(snapshot: ProcessSnapshot): ProcessSnapshot {
 }
 
 function snapshotFingerprint(snapshot: ProcessSnapshot): string {
-	const { version, title, status, steps, update, blocker, verification, artifacts, startedAt, updatedAt } = snapshot;
-	return JSON.stringify({ version, title, status, steps, update, blocker, verification, artifacts, startedAt, updatedAt });
+	const { version, phase, title, status, update, blocker, verification, artifacts, startedAt, updatedAt } = snapshot;
+	// Legacy receipts predate the stable IDs assigned when the HUD restores a plan.
+	const steps = snapshot.steps.map(({ text, status }) => ({ text, status }));
+	return JSON.stringify({ version, phase, title, status, steps, update, blocker, verification, artifacts, startedAt, updatedAt });
 }
 
 function taskboardSummary(state: PersistedTaskboardState): string {
