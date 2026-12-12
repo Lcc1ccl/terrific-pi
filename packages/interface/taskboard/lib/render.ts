@@ -158,9 +158,10 @@ function compactHeading(snapshot: ProcessSnapshot, current: ProcessStep, width: 
 	const title = `▸ ${snapshot.title}`;
 	const phase = snapshot.phase ? `阶段 ${snapshot.phase.index} · ` : "";
 	const count = stepCount(snapshot, current);
-	let suffix = `  ${phase}步骤 ${count}`;
-	if (width < 48 || visibleWidth(title + suffix) > width) suffix = `  ${phase}${count}`;
-	if (visibleWidth(suffix) + 5 > width) suffix = `  ${count}`;
+	let suffix = ` · ${phase}步骤 ${count}`;
+	if (width < 48 || visibleWidth(title + suffix) > width) suffix = ` · ${phase}${count}`;
+	if (snapshot.phase && visibleWidth(title + suffix) > width) suffix = ` · 阶段${snapshot.phase.index} · ${count}`;
+	if (visibleWidth(suffix) + 5 > width) suffix = ` · ${count}`;
 	if (visibleWidth(suffix) + 3 > width) return truncateToWidth(title, width, "…");
 	const timer = elapsed !== undefined && width >= 48 ? ` · ${formatElapsed(elapsed)}` : "";
 	if (visibleWidth(title + suffix + timer) <= width) return title + suffix + timer;

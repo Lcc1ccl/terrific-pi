@@ -124,7 +124,7 @@ async function check(theme, scenario, mode) {
     assert.equal(active(), '1');
     report.focus.push({ theme, view, window: 'active -> inactive -> active' });
   };
-  const foldedDecision = /▸ Date format  步骤 2\/3 *\n +请选择日期格式/;
+  const foldedDecision = /▸ Date format · 步骤 2\/3 *\n +请选择日期格式/;
   const checkSizes = async view => {
     for (const [width, height] of sizes) {
       tmux('resize-window', '-t', 'gate', '-x', String(width), '-y', String(height));
@@ -171,7 +171,9 @@ async function check(theme, scenario, mode) {
         tmux('resize-window', '-t', 'gate', '-x', String(width), '-y', String(height));
         await delay(180);
         const folded = await wait(reason);
-        assert.match(folded, first ? /▸ Folderit.*阶段 1 · (?:步骤 )?5\/5/ : /▸ 暂存架与附件  阶段 2 · (?:步骤 )?2\/5/);
+        if (first) assert.match(folded, /▸ Folderit.* · 阶段 ?1 · (?:步骤 )?5\/5/);
+        else if (width === 28) assert.match(folded, /▸ 暂存架与附件 · 阶段2 · 2\/5/);
+        else assert.match(folded, /▸ 暂存架与附件 · 阶段 2 · (?:步骤 )?2\/5/);
         assert.doesNotMatch(folded, /NaN/);
         assert.doesNotMatch(folded, /✓ Done/);
         if (width <= 32 && height === 14 && !first) shot('continued-folded', width, height);

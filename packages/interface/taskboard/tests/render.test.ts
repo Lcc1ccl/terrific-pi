@@ -84,11 +84,29 @@ function assertFits(lines: string[], width: number): void {
 }
 
 describe("formatTaskboardLines", () => {
+	it("separates the title from the first progress field even without a phase", () => {
+		const task = snapshot({ title: "TonyWhere 启动", steps: [
+			{ text: "检查项目", status: "done" }, { text: "整理提纲", status: "done" }, { text: "讨论首版需求", status: "active" },
+		] });
+		const metrics = telemetry();
+		metrics.steps[2] = { ...metrics.steps[2]!, text: "讨论首版需求", activeMs: 1_257_000 };
+		const hud = state({ snapshot: task, telemetry: metrics });
+		assert.deepEqual(formatTaskboardLines(hud, 76, plainTheme), ["▸ TonyWhere 启动 · 步骤 3/3 · 20m57s", "  讨论首版需求"]);
+		assert.equal(formatTaskboardLines(hud, 28, plainTheme)[0], "▸ TonyWhere 启动 · 3/3");
+	});
+
+	it("reclaims the space inside the phase label before clipping a title at 28 columns", () => {
+		const task = snapshot({ title: "暂存架与附件", phase: { goalId: "g", index: 2 } });
+		const hud = state({ snapshot: task });
+		assert.equal(formatTaskboardLines(hud, 28, plainTheme)[0], "▸ 暂存架与附件 · 阶段2 · 2/4");
+		assert.equal(formatTaskboardLines(hud, 29, plainTheme)[0], "▸ 暂存架与附件 · 阶段 2 · 2/4");
+	});
+
 	it("keeps only the disclosure, title and progress in the folded heading", () => {
 		const task = snapshot({ title: "Finder 剪切验收", phase: { goalId: "g", index: 1 } });
 		for (const width of [32, 48, 60, 80, 120]) {
 			const rows = formatTaskboardLines(state({ snapshot: task }), width, plainTheme);
-			assert.deepEqual(rows, [width < 48 ? "▸ Finder 剪切验收  阶段 1 · 2/4" : "▸ Finder 剪切验收  阶段 1 · 步骤 2/4 · 1m05s", "  Apply changes"]);
+			assert.deepEqual(rows, [width < 48 ? "▸ Finder 剪切验收 · 阶段 1 · 2/4" : "▸ Finder 剪切验收 · 阶段 1 · 步骤 2/4 · 1m05s", "  Apply changes"]);
 			assertFits(rows, width);
 		}
 	});
@@ -100,7 +118,7 @@ describe("formatTaskboardLines", () => {
 		});
 		for (const width of [48, 60, 71, 72, 80, 120]) {
 			const rows = formatTaskboardLines(blocked, width, plainTheme);
-			assert.deepEqual(rows, ["▸ Update reward configuration  步骤 2/4", "  请选择紧凑或详细视图"]);
+			assert.deepEqual(rows, ["▸ Update reward configuration · 步骤 2/4", "  请选择紧凑或详细视图"]);
 			const short = formatTaskboardLines({ ...blocked, expanded: true }, width, plainTheme, 16);
 			assert.ok(short.length <= 8);
 			assert.match(short.join("\n"), /Need: 请选择紧凑或详细视图/);
@@ -163,7 +181,7 @@ describe("formatTaskboardLines", () => {
 
 	it("keeps the action on its own line even on a wide screen", () => {
 		const lines = formatTaskboardLines(state(), 120, plainTheme);
-		assert.deepEqual(lines, ["▸ Update reward configuration  步骤 2/4 · 1m05s", "  Apply changes"]);
+		assert.deepEqual(lines, ["▸ Update reward configuration · 步骤 2/4 · 1m05s", "  Apply changes"]);
 		const expanded = formatTaskboardLines(state({ expanded: true }), 120, plainTheme).join("\n");
 		assert.match(expanded, /Active: edit Bonus_Config\.xlsx/);
 		assert.match(expanded, /Update: Located the conflicting configuration/);
@@ -228,7 +246,7 @@ describe("formatTaskboardLines", () => {
 		for (const width of [32, 40, 52, 60]) {
 			const lines = formatTaskboardLines(state({ snapshot: task }), width, plainTheme);
 			assertFits(lines, width);
-			assert.match(lines[0]!, /^▸ 移动终端进度验收  (?:步骤 )?1\/1$/);
+			assert.match(lines[0]!, /^▸ 移动终端进度验收 · (?:步骤 )?1\/1$/);
 			assert.equal(lines[1], "  等待用户确认后继续修复");
 			assert.equal(lines.length, 2);
 		}
@@ -345,7 +363,7 @@ describe("formatTaskboardLines", () => {
 			snapshot: snapshot({ status: "waiting", update: "Waiting for continuation" }),
 			activity: { stage: "settled", activeTools: [] },
 		}), 80, plainTheme);
-		const heading = "▸ Update reward configuration  步骤 2/4";
+		const heading = "▸ Update reward configuration · 步骤 2/4";
 		assert.deepEqual(waiting, [heading, "  等待继续"]);
 
 		const blocked = formatTaskboardLines(state({
@@ -388,7 +406,7 @@ describe("formatTaskboardLines", () => {
 				recentOutcome: { toolName: "edit", label: "a.ts", isError: false, finishedAt: 1 },
 			},
 		}), 100, plainTheme).join("\n");
-		assert.equal(success, "▸ Update reward configuration  步骤 2/4 · 1m05s\n  Apply changes");
+		assert.equal(success, "▸ Update reward configuration · 步骤 2/4 · 1m05s\n  Apply changes");
 
 		const failure = state({
 			activity: {
