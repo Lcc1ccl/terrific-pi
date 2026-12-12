@@ -4,7 +4,7 @@ import {
 	MAX_CONTEXT_BAR_WIDTH,
 	MIN_CONTEXT_BAR_WIDTH,
 } from "./config.ts";
-import { formatDurationPair } from "./duration.ts";
+import { formatDuration, formatDurationPair } from "./duration.ts";
 import {
 	formatBranch,
 	formatBranchDiff,
@@ -22,6 +22,7 @@ import {
 	formatModelContent,
 	formatQuota,
 	formatTokenDirection,
+	formatTokensPair,
 	formatTokenPairMinimal,
 	formatToolActivity,
 	formatWorktree,
@@ -413,5 +414,55 @@ export function buildWidgetSegments(snapshot: StatusSnapshot, config: Statusline
 		}
 	}
 
+	for (const segment of segments) {
+		switch (segment.id) {
+			case "state":
+				segment.compact = [{ Ready: "Ready", Working: "Work", Thinking: "Think", Waiting: "Wait" }[snapshot.runState]];
+				break;
+			case "model": {
+				const model = snapshot.modelId.split("/").at(-1)!;
+				const short = model.replace(/^gpt-(\d+(?:\.\d+)*)(?:-(sol|terra|astra))?$/i, (_id, version, family) =>
+					`gpt${version}${family ? family[0].toUpperCase() : ""}`)
+					.replace(/^claude-(opus|sonnet|haiku)-(\d+)-(\d+)(?:-\d{8})?$/i, (_id, family, major, minor) =>
+						`${family.slice(0, 3)}${major}.${minor}`);
+				segment.compact = [short];
+				break;
+			}
+			case "fast":
+				segment.compact = [segment.text, "F"];
+				break;
+			case "duration": {
+				const ms = snapshot.duration!.roundMs;
+				segment.compact = ms < 60_000 ? [formatDuration(ms)]
+					: [formatDuration(ms), ms >= 3_600_000 ? `${Math.floor(ms / 3_600_000)}h` : `${Math.floor(ms / 60_000)}m`];
+				break;
+			}
+			case "context":
+			case "contextBar": {
+				const percent = snapshot.context?.percent;
+				if (percent == null || !Number.isFinite(percent)) {
+					segment.compact = ["C?"];
+					break;
+				}
+				const used = Math.max(0, Math.min(100, percent));
+				// Match the wide bar and text formatters at half-percent boundaries.
+				const left = segment.id === "contextBar" ? Math.round(100 - used) : 100 - Math.round(used);
+				segment.compact = [config.contextMode === "remaining" ? `L${left}%` : `C${Math.round(used)}%`];
+				break;
+			}
+			case "cache": {
+				const { input, cacheRead, cacheWrite } = snapshot.tokens;
+				const hit = cacheRead / (input + cacheRead + cacheWrite) * 100;
+				segment.compact = [`H${hit.toFixed(1)}%`, `H${Math.round(hit)}%`];
+				break;
+			}
+			case "tokens": {
+				const { input, output } = snapshot.tokens;
+				const pair = formatTokensPair(input, output, true);
+				segment.compact = [pair, pair.replace(/(\d+(?:\.\d+)?)([KMB])/g, (_part, value, unit) => `${Math.round(Number(value))}${unit}`)];
+				break;
+			}
+		}
+	}
 	return segments;
 }

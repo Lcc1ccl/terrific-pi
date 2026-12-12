@@ -74,6 +74,102 @@ describe("editor status projection", () => {
 	});
 });
 
+describe("mobile field budgets", () => {
+	it("keeps error activity ahead of state on custom editor and footer rows", () => {
+		const value = config(lines({ line1: ["toolActivity", "state"] }), { iconMode: "plain" });
+		const built = buildWidgetSegments({ ...hudSnapshot, runState: "Working",
+			toolActivity: { bash: { active: 1, success: 0, error: 1 } } }, value);
+		assert.match(renderEditorStatus(built, value, TEST_THEME, 20, truncateToWidth, visibleWidth, "line1"), /^error total x1/);
+		assert.match(renderStatusLine(built, value, TEST_THEME, 24, truncateToWidth, visibleWidth)[0]!, /error total x1/);
+	});
+
+	it("preserves the model on a custom token row", () => {
+		const value = config(lines({ line2: ["model", "tokens"] }), { iconMode: "plain" });
+		const built = buildWidgetSegments({ ...hudSnapshot, modelId: "gpt-6.2-astra" }, value);
+		assert.deepEqual(renderStatusLine(built, value, TEST_THEME, 24, truncateToWidth, visibleWidth), ["  gpt-6.2-astra high"]);
+	});
+
+	it("keeps a standalone cost on a narrow footer", () => {
+		const value = config(lines({ line2: ["cost"] }));
+		assert.deepEqual(renderStatusLine(buildWidgetSegments(hudSnapshot, value), value, TEST_THEME, 32, truncateToWidth, visibleWidth), ["  $0.42"]);
+	});
+
+	it("keeps short Fast glyphs and replaces only long labels", () => {
+		for (const iconMode of ["ascii", "auto", "nerd", "plain"] as const) {
+			const value = config(lines({ line1: ["fast"] }), { iconMode });
+			const built = buildWidgetSegments(hudSnapshot, value);
+			const expected = iconMode === "plain" ? "F" : built[0]!.text;
+			assert.equal(renderEditorStatus(built, value, TEST_THEME, 28, truncateToWidth, visibleWidth, "line1"), expected);
+		}
+	});
+
+	it("rounds remaining contextBar after subtraction on both sides of the narrow breakpoint", () => {
+		const value = config(lines({ line2: ["contextBar"] }), { iconMode: "plain", contextMode: "remaining" });
+		for (const [tokens, left] of [[99_499, 1], [99_500, 1], [99_501, 0], [49_500, 51]] as const) {
+			const context = { tokens, contextWindow: 100_000, percent: tokens / 100_000 * 100 };
+			const built = buildWidgetSegments({ ...hudSnapshot, context }, value);
+			const footer = (width: number) => renderStatusLine(built, value, TEST_THEME, width, truncateToWidth, visibleWidth)[0]!;
+			assert.equal(footer(32), `  L${left}%`);
+			assert.ok(footer(80).endsWith(` ${left}%`));
+		}
+	});
+
+	it("keeps an unfamiliar model identifiable under extension progress pressure", () => {
+		const value = config(lines({ line1: ["state", "progress", "model", "fast"] }), { iconMode: "plain" });
+		const modelId = "provider/Ne👩🏽‍💻bula-rationale-preview-V7";
+		const built = buildWidgetSegments({ ...hudSnapshot, modelId, progress: "abcdef", runState: "Thinking" }, value);
+		const render = (width: number) => renderEditorStatus(built, value, TEST_THEME, width, truncateToWidth, visibleWidth, "line1");
+		assert.equal(render(19), "Think · Ne👩🏽‍💻…-V7");
+		assert.equal(render(20), "Think · Ne👩🏽‍💻…-V7 · F");
+		assert.equal(render(28), "Think · abc… · Ne👩🏽‍💻…-V7 · F");
+		assert.match(render(76), /provider\/Ne👩🏽‍💻bula-rationale-preview-V7 high/);
+		assert.equal(built.find((segment) => segment.id === "model")?.text, `${modelId} high`);
+	});
+	it("assigns columns by field, preserves whole measurements and keeps wide rows intact", () => {
+		const value = config(lines({
+			line0: ["session", "path", "branch", "branchDiff"],
+			line1: ["state", "progress", "model", "fast", "duration", "runTtft", "runTps"],
+			line2: ["contextBar", "cache", "tokens", "cost"],
+		}), { iconMode: "plain" });
+		const snapshot = {
+			...hudSnapshot,
+			cwd: "/Users/test/a-long-parent/宽家👩🏽‍💻旅途Cafe\u0301版本",
+			sessionName: "ABC👩🏽‍💻中文混排Cafe\u0301和更多",
+			modelId: "gpt-6.2-sol", runState: "Thinking" as const,
+			progress: "编译测试中", duration: { roundMs: 65000, sessionMs: 105000 },
+			branch: "abcde", context: { tokens: 98765, contextWindow: 100000, percent: 98.8 },
+			performance: { tps: 42.5, ttftMs: 1200, totalMs: 5000, inputTokens: 50, outputTokens: 20,
+				stallMs: 0, stallCount: 0, rateUsdPerMTokens: null, generationMs: 3800, totalTokens: 70,
+				costUsd: 0.42, measurementMs: 3800, usageAvailable: true },
+			tokens: { input: 12500, output: 3200, cacheRead: 5000, cacheWrite: 0 },
+		};
+		const built = buildWidgetSegments(snapshot, value);
+		const line = (outer: number, id: "line0" | "line1", scroll = 0) =>
+			renderEditorStatus(built, value, TEST_THEME, outer - 4 - scroll, truncateToWidth, visibleWidth, id);
+		const footer = (width: number) => renderStatusLine(built, value, TEST_THEME, width, truncateToWidth, visibleWidth, "line2")[0]!;
+		const [session, path] = line(32, "line0").split(" · ");
+		assert.ok(visibleWidth(session!) <= 12 && visibleWidth(path!) <= 13);
+		assert.match(session!, /^ABC👩🏽‍💻/);
+		assert.match(path!, /^宽家.*….*版本$/);
+		assert.match(line(40, "line0"), / · abcde$/);
+		assert.doesNotMatch(line(80, "line0"), /EDIT/);
+		assert.match(line(80, "line0"), /abcde.*\+12 -3/);
+		assert.equal(line(32, "line1"), "Think · 编… · gpt6.2S · F");
+		assert.match(line(40, "line1"), /1m05s$/);
+		assert.match(line(80, "line1"), /gpt-6\.2-sol high.*TTFT.*TPS/);
+		const optionalFree = buildWidgetSegments({ ...snapshot, progress: undefined, fast: undefined }, value);
+		assert.match(renderEditorStatus(optionalFree, value, TEST_THEME, 36, truncateToWidth, visibleWidth, "line1"), /TTFT 1\.2s/);
+		assert.match(footer(32), /C99% · H28\.6% · 13K\/3K$/);
+		assert.match(footer(40), /\$0\.42$/);
+		assert.match(footer(80), /\[.*\] 99%/);
+		for (const width of [24, 32, 40, 80]) {
+			assert.ok(visibleWidth(line(width, "line0", 7)) <= width - 11);
+			assert.ok(visibleWidth(line(width, "line1")) <= width - 4);
+			assert.ok(visibleWidth(footer(width)) <= width);
+		}
+	});
+});
+
 describe("explicit footer lines", () => {
 	it("preserves configured line and within-line order", () => {
 		const value = config(lines({

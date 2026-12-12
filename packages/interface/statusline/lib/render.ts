@@ -9,6 +9,7 @@ import type {
 	SegmentTone,
 	StatuslineConfig,
 	StatuslineSeparator,
+	WidgetId,
 	WidgetLineId,
 	WidgetSegment,
 } from "./types.ts";
@@ -279,6 +280,103 @@ export function fitSegmentsToWidth(
 	return current;
 }
 
+const NARROW_FIELDS: Partial<Record<WidgetLineId, readonly (readonly [WidgetId, number])[]>> = {
+	line0: [["session", 12], ["path", 13], ["branch", 5], ["branchDiff", 12]],
+	line1: [["state", 5], ["progress", 4], ["model", 8], ["fast", 2], ["duration", 5], ["runTtft", 10], ["runTps", 10]],
+	line2: [["contextBar", 6], ["context", 6], ["cache", 6], ["tokens", 9], ["cost", 8]],
+};
+
+function middleEllipsize(text: string, width: number, measure: (text: string) => number): string {
+	if (measure(text) <= width) return text;
+	let head = "";
+	const headWidth = Math.ceil((width - 1) / 2);
+	for (const { segment } of GRAPHEME_SEGMENTER.segment(text)) {
+		if (measure(head + segment) > headWidth) break;
+		head += segment;
+	}
+	return head + leftEllipsize(text.slice(head.length), width - measure(head), measure);
+}
+
+function compactSegment(
+	segment: WidgetSegment,
+	width: number,
+	truncate: (text: string, width: number, ellipsis: string) => string,
+	measure: (text: string) => number,
+): WidgetSegment | undefined {
+	const clean = stripTerminalControls(segment.text);
+	const icon = segment.parts?.[0]?.tone === "icon" ? segment.parts[0].text : "";
+	const body = clean.slice(icon.length);
+	let text: string | undefined;
+	if (segment.id === "path") {
+		if (measure(clean) <= width) return segment;
+		const leaf = body.split(/[\\/]/).pop() || body;
+		text = measure(body) <= width ? body : measure(icon + leaf) <= width ? icon + leaf : middleEllipsize(leaf, width, measure);
+		return { ...segment, text, parts: text.startsWith(icon) && icon
+			? [segment.parts![0]!, ...pathParts(text.slice(icon.length))] : pathParts(text) };
+	}
+	if (segment.id === "branch") text = measure(clean) <= width ? clean : middleEllipsize(body, width, measure);
+	else if (segment.id === "session" || segment.id === "progress") text = stripTerminalControls(truncate(clean, width, "…"));
+	else if (segment.id === "model") text = middleEllipsize(stripTerminalControls(segment.compact?.[0] ?? clean), width, measure);
+	else text = (segment.compact ?? [clean]).find((candidate) => measure(candidate) <= width);
+	if (!text) return undefined;
+	if (text === clean) return segment;
+	const part = segment.parts?.find((item) => item.tone === "model" || item.tone === "cost") ?? segment.parts?.at(-1);
+	return { ...segment, text, parts: [{ ...part, text }] };
+}
+
+function fitNarrowLine(
+	segments: WidgetSegment[], line: WidgetLineId, width: number, config: StatuslineConfig, indent: string,
+	truncate: (text: string, width: number, ellipsis: string) => string, measure: (text: string) => number,
+): WidgetSegment[] | undefined {
+	const fields = NARROW_FIELDS[line];
+	if (!fields || width > 48 || !segments.some(({ id }) => fields.some(([field]) => field === id))) return undefined;
+	// Mixed custom rows need the normal priority rules, including live tool errors.
+	if (segments.some(({ id }) => !(line === "line0" && id === "mode") && !fields.some(([field]) => field === id))) return undefined;
+	const separator = measure(formatWidgetSeparator(config.spacing, config.separator));
+	const selected = new Map<WidgetId, WidgetSegment>();
+	let remaining = width - measure(indent);
+	for (const [id, cap] of fields) {
+		if (id === "cost" && width < 40 && selected.size > 0) continue;
+		const segment = segments.find((item) => item.id === id);
+		if (!segment) continue;
+		const gap = selected.size ? separator : 0;
+		let budget = Math.min(cap, remaining - gap);
+		if (id === "session" && segments.some((item) => item.id === "path")) {
+			budget = Math.min(budget, Math.floor((remaining - separator) / 2));
+		}
+		if (id === "progress") {
+			// Leave room for model and Fast before using columns for extension text.
+			const reserved = segments.reduce((total, item) => {
+				const cap = item.id === "model" ? 8 : item.id === "fast" ? 2 : 0;
+				if (cap === 0) return total;
+				const fitted = compactSegment(item, cap, truncate, measure);
+				return fitted ? total + measure(fitted.text) + separator : total;
+			}, 0);
+			budget = Math.min(budget, remaining - gap - reserved);
+		}
+		if (id === "cache") {
+			const tokens = segments.find((item) => item.id === "tokens");
+			const shortPair = tokens?.compact?.at(-1);
+			if (shortPair && measure(shortPair) <= 9) budget = Math.min(budget, remaining - gap - separator - measure(shortPair));
+		}
+		if (budget < 1) continue;
+		const fitted = compactSegment(segment, budget, truncate, measure);
+		if (!fitted || (id === "progress" && fitted.text === "…")) continue;
+		selected.set(id, fitted);
+		remaining -= gap + measure(fitted.text);
+	}
+	// Other configured widgets still get a chance when there is genuine spare space.
+	for (const segment of segments) {
+		if (fields.some(([id]) => id === segment.id)) continue;
+		const gap = selected.size ? separator : 0;
+		const size = measure(segment.text);
+		if (gap + size > remaining) continue;
+		selected.set(segment.id, segment);
+		remaining -= gap + size;
+	}
+	return segments.flatMap(({ id }) => selected.get(id) ?? []);
+}
+
 function renderSingleLine(
 	segments: WidgetSegment[],
 	config: StatuslineConfig,
@@ -287,8 +385,10 @@ function renderSingleLine(
 	truncate: (text: string, maxWidth: number, ellipsis: string) => string,
 	measure: (text: string) => number,
 	indent = "  ",
+	lineId: WidgetLineId,
 ): string {
-	const fitted = fitSegmentsToWidth(segments, config, theme, width, measure, indent);
+	const fitted = fitNarrowLine(segments, lineId, width, config, indent, truncate, measure)
+		?? fitSegmentsToWidth(segments, config, theme, width, measure, indent);
 	const separatorEllipsis = colorizeText(theme, "dim", "…", "dim");
 	const line = colorizeSegments(fitted, config, theme, indent);
 	return truncate(line, Math.max(1, width), separatorEllipsis);
@@ -306,7 +406,7 @@ export function renderEditorStatus(
 	if (width <= 0) return "";
 	const source = segmentsForLine(segments, config, line);
 	if (source.length === 0) return "";
-	return renderSingleLine(source, config, theme, width, truncate, measure, "");
+	return renderSingleLine(source, config, theme, width, truncate, measure, "", line);
 }
 
 export function renderStatusLine(
@@ -324,7 +424,7 @@ export function renderStatusLine(
 	for (const line of WIDGET_LINE_IDS.slice(start)) {
 		const source = segmentsForLine(segments, config, line);
 		if (source.length === 0) continue;
-		const rendered = renderSingleLine(source, config, theme, width, truncate, measure);
+		const rendered = renderSingleLine(source, config, theme, width, truncate, measure, "  ", line);
 		if (rendered.trim().length > 0) lines.push(rendered);
 	}
 	return lines;

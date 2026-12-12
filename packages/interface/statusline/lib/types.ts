@@ -223,6 +223,8 @@ export interface WidgetSegment {
 	text: string;
 	/** Optional dual-tone parts; `text` must equal joined part texts. */
 	parts?: SegmentPart[];
+	/** Alternate contents for narrow rows, ordered from most to least informative. */
+	compact?: string[];
 	/** Higher values are dropped first when the line is too narrow. Default 50. */
 	priority?: number;
 	/** Optional bar rebuild for responsive narrowing. */
