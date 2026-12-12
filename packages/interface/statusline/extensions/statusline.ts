@@ -118,6 +118,7 @@ export default function statusline(pi: ExtensionAPI) {
 	let durationTickTimer: ReturnType<typeof setInterval> | undefined;
 	let renderRequest: (() => void) | undefined;
 	let lifecycleGeneration = 0;
+	let widgetPreviewGeneration: number | undefined;
 	let gitRequestGeneration = 0;
 	let projectRequestGeneration = 0;
 	let config: StatuslineConfig = cloneStatuslineConfig(DEFAULT_CONFIG);
@@ -483,22 +484,33 @@ export default function statusline(pi: ExtensionAPI) {
 								};
 							}),
 						confirm: (title, message) => ctx.ui.confirm(title, message),
-						editWidgets: (title, allWidgets, lines, widgetOrder, onChange, onReject) =>
-							ctx.ui.custom<typeof lines | undefined>((tui, theme, keybindings, done) =>
-								new WidgetsSetupComponent({
-									title,
-									allWidgets,
-									lines,
-									widgetOrder,
-									theme,
-									previewConfig: cloneConfig(config),
-									keybindings,
-									onChange,
-									onReject,
-									done,
-									requestRender: () => tui.requestRender(),
-								}),
-							),
+						editWidgets: async (title, allWidgets, lines, widgetOrder, onChange, onReject) => {
+							// The widget editor previews every line, including the live footer's rows.
+							const generation = lifecycleGeneration;
+							widgetPreviewGeneration = generation;
+							try {
+								return await ctx.ui.custom<typeof lines | undefined>((tui, theme, keybindings, done) =>
+									new WidgetsSetupComponent({
+										title,
+										allWidgets,
+										lines,
+										widgetOrder,
+										theme,
+										previewConfig: cloneConfig(config),
+										keybindings,
+										onChange,
+										onReject,
+										done,
+										requestRender: () => tui.requestRender(),
+									}),
+								);
+							} finally {
+								if (widgetPreviewGeneration === generation) {
+									widgetPreviewGeneration = undefined;
+									requestRender();
+								}
+							}
+						},
 						notify: (message, level) => ctx.ui.notify(message, level),
 					},
 				},
@@ -618,6 +630,7 @@ export default function statusline(pi: ExtensionAPI) {
 				},
 				invalidate() {},
 				render(width: number): string[] {
+					if (widgetPreviewGeneration === lifecycleGeneration) return [];
 					const segments = buildWidgetSegments(currentSnapshot(), config);
 					return renderStatusLine(
 						segments,

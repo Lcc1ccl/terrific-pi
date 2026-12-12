@@ -429,6 +429,36 @@ describe("statusline migration lifecycle", () => {
 		}
 	});
 
+	it("shows only the widget preview while editing and restores the live footer even on rejection", async () => {
+		const { cwd } = config({ lines: { line2: ["tokens"], line3: ["state"] }, iconMode: "plain" });
+		const app = harness(async () => ({ code: 1, stdout: "", stderr: "" }));
+		const ctx = app.makeCtx(cwd);
+		await app.emit("session_start", { type: "session_start", reason: "startup" }, ctx);
+		let footer = app.mountFooter();
+		const live = ["  in 0  out 0", "  Ready"];
+		for (const exit of ["return", "reject", "switch"]) {
+			let screen = 0;
+			ctx.ui.custom = async () => {
+				if (screen++ === 1) {
+					assert.deepEqual(footer.render(80), []);
+					if (exit === "reject") throw new Error("preview failed");
+					if (exit === "switch") {
+						await app.emit("session_start", { type: "session_start", reason: "switch" }, ctx);
+						footer = app.mountFooter();
+						assert.deepEqual(footer.render(80), live);
+					}
+					return undefined;
+				}
+				assert.deepEqual(footer.render(80), live);
+				return screen === 1 ? "Widgets" : "Done";
+			};
+			const run = app.commands.get("statusline").handler("", ctx);
+			if (exit === "reject") await assert.rejects(run, /preview failed/);
+			else await run;
+			assert.deepEqual(footer.render(80), live);
+		}
+	});
+
 	it("reload enables project widgets immediately for the current cwd", async () => {
 		const { cwd, path } = config({ widgets: ["path"] });
 		let calls = 0;

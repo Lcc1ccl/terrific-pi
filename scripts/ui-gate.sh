@@ -54,7 +54,13 @@ JS
     tm send-keys -t "$theme" Space
     wait_for '› [x] compactions'
     wait_for ' 2 · cache'
+    tm send-keys -t "$theme" Enter
+    wait_for '→ Widgets'
     footer enabled 'context ? ·  123 · in 0'
+    tm send-keys -t "$theme" Enter
+    wait_for '[x] compactions'
+    tm send-keys -t "$theme" Up Up Up Up Up
+    wait_for '› [x] compactions'
     for width in 24 32 40 48 80 120; do
       tm resize-window -t "$theme" -x "$width"
       # Wait for the resized layout, not the previous frame with the same count.
@@ -65,6 +71,8 @@ JS
         40|48) wait_for " 2 · H66.7% · 1.5K/800 · \$0.42" ;;
         *) wait_for " 2 · cache" ;;
       esac
+      # The sample usage row must be the last nonempty row while Widgets is open.
+      tm capture-pane -pt "$theme:pi" | awk 'NF { last = $0 } END { print last; exit (last !~ / 2 ·/) }'
       # Capture the preview alone so tmux emits its initial foreground, even if inherited.
       row=$(tm capture-pane -pt "$theme:pi" | awk '/ 2 ·/ { print NR - 1 }')
       [[ "$row" =~ ^[0-9]+$ ]]
@@ -72,7 +80,13 @@ JS
     done
     tm send-keys -t "$theme" Space
     wait_for '› [ ] compactions'
+    tm send-keys -t "$theme" Escape
+    wait_for '→ Widgets'
     footer disabled 'context ? · in 0'
+    tm send-keys -t "$theme" Enter
+    wait_for '[ ] compactions'
+    tm send-keys -t "$theme" Up Up Up Up Up
+    wait_for '› [ ] compactions'
     tm send-keys -t "$theme" Space
     wait_for '› [x] compactions'
     tm send-keys -t "$theme" Enter
