@@ -133,7 +133,7 @@ export class WidgetsSetupComponent {
 
 		const previewLines = formatWidgetsPreviewLines(this.currentLines(), this.previewConfig, width);
 		lines.push("", th.fg("dim", "mock:"));
-		for (const line of previewLines) lines.push(th.fg("dim", `  ${line}`));
+		for (const line of previewLines) lines.push(th.fg("text", `  ${line}`));
 		if (this.rejectMessage) lines.push("", th.fg("warning", this.rejectMessage));
 
 		this.cachedLines = lines.map((line) => visibleWidth(line) > width ? truncateToWidth(line, width) : line);

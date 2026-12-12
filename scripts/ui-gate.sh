@@ -55,11 +55,21 @@ JS
     wait_for '› [x] compactions'
     wait_for ' 2 · cache'
     footer enabled 'context ? ·  123 · in 0'
-    tm resize-window -t "$theme" -x 32
-    wait_for 'C40% ·  2 ·'
-    tm capture-pane -pt "$theme" | grep -F 'C40% ·  2 ·'
-    tm resize-window -t "$theme" -x 120
-    wait_for ' 2 · cache'
+    for width in 24 32 40 48 80 120; do
+      tm resize-window -t "$theme" -x "$width"
+      # Wait for the resized layout, not the previous frame with the same count.
+      [[ $(tm display-message -pt "$theme:pi" "#{pane_width}") == "$width" ]]
+      case $width in
+        24) wait_for "C40% ·  2 · 1.5K/800" ;;
+        32) wait_for "C40% ·  2 · H66.7%" ;;
+        40|48) wait_for " 2 · H66.7% · 1.5K/800 · \$0.42" ;;
+        *) wait_for " 2 · cache" ;;
+      esac
+      # Capture the preview alone so tmux emits its initial foreground, even if inherited.
+      row=$(tm capture-pane -pt "$theme:pi" | awk '/ 2 ·/ { print NR - 1 }')
+      [[ "$row" =~ ^[0-9]+$ ]]
+      tm capture-pane -pet "$theme:pi" -S "$row" -E "$row" >> "$out/$theme.ansi"
+    done
     tm send-keys -t "$theme" Space
     wait_for '› [ ] compactions'
     footer disabled 'context ? · in 0'

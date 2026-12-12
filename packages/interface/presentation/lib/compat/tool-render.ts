@@ -563,7 +563,8 @@ function editBlock(
 		? color(theme, "accent", SPINNER[Math.floor(Math.max(0, elapsed) / 200) % SPINNER.length] ?? "⠋")
 		: state.isError ? color(theme, "error", "✗") : color(theme, "success", "◆");
 	const title = state.name === "write" ? "Write" : "Edit";
-	const header = `${marker} ${title}: ${displayPath(pathArg(state.args), state.cwd)}${elapsed > 0 ? ` · ${formatDuration(elapsed)}` : ""}`;
+	const path = displayPath(pathArg(state.args), state.cwd);
+	let header = `${marker} ${title}: ${path}`;
 	const args = isRecord(state.args) ? state.args : {};
 	const details = isRecord(state.result?.details) ? state.result.details : {};
 	const source = [details.diff, args.previewDiff, args.diff, args.patch]
@@ -579,6 +580,18 @@ function editBlock(
 		return line;
 	});
 	if (hidden > 0) body.push(color(theme, "dim", `… ${hidden} more lines`));
+	// Reserve the frame and label padding (╭─── … ╮) before fitting a failed target.
+	if (state.name === "edit" && state.isError && width >= 8 && visibleWidth(header) > width - 7) {
+		const file = basename(path);
+		const directory = path.slice(0, -file.length);
+		if (directory) body.unshift(...wrapTextWithAnsi(directory, width - 4));
+		header = `${marker} ${title}: ${file}`;
+		if (visibleWidth(header) > width - 7) {
+			header = `${marker} ${title}`;
+			body.unshift(...wrapTextWithAnsi(file, width - 4));
+		}
+	}
+	if (elapsed > 0) header += ` · ${formatDuration(elapsed)}`;
 	return renderBlock(header, [{ lines: body }], width, theme, state.isError ? "error" : live ? "accent" : "dim");
 }
 

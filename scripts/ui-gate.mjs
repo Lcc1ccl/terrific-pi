@@ -19,9 +19,11 @@ const tmux = (...args) => execFileSync('tmux', ['-L', socket, '-f', config, ...a
 const report = { head: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), cases: [], focus: [], tableCopy: [], contrast: [] };
 const sizes = [[48, 16], [60, 20], [71, 24], [72, 24], [120, 40], [80, 24]];
 const missing = ['src/start-date-picker.component.spec.ts', 'src/end-date-picker.component.spec.ts'];
+const editDir = 'packages/interface/presentation/lib/compat/';
+const editFiles = ['tool-render.ts', 'index.ts'];
 const shots = [];
 
-function fixture(path, empty) {
+function fixture(path, scenario) {
   const time = Date.now();
   const timestamp = new Date(time).toISOString();
   const entries = [{ type: 'session', id: crypto.randomUUID(), version: 3, timestamp, cwd: dir }];
@@ -34,7 +36,11 @@ function fixture(path, empty) {
   message('user', { content: text('Check date formats · 检查日期格式') });
   assistant(text(Array.from({ length: 60 }, (_, i) => `Line ${100 + i} · history`).join('\n\n')));
   message('user', { content: text('Update the calendar · 调整日期显示') });
-  if (!empty) {
+  if (scenario === 'edits') {
+    assistant(editFiles.map(file => ({ type: 'toolCall', id: file, name: 'edit', arguments: { path: editDir + file } })), 'toolUse');
+    for (const file of editFiles) message('toolResult', { toolName: 'edit', toolCallId: file, isError: true,
+      content: text(`Could not find the exact text in ${editDir}${file}. The old text must match exactly including all whitespace and newlines.`) });
+  } else if (scenario === 'normal') {
     const calls = [['grep', { path: 'src', pattern: 'formatDate' }], ['read', { path: 'src/clock.ts' }], ['read', { path: 'src/calendar.ts' }], ['ls', { path: 'test' }], ['read', { path: 'src/旧版/date.ts' }], ['edit', { path: 'src/clock.ts' }]];
     assistant(calls.map(([name, args], i) => ({ type: 'toolCall', id: `t${i}`, name, arguments: args })), 'toolUse');
     calls.forEach(([toolName], i) => message('toolResult', { toolName, toolCallId: `t${i}`, isError: i === 4, content: text(i === 4 ? 'ENOENT' : `result-${i}`) }));
@@ -51,13 +57,14 @@ function fixture(path, empty) {
     assistant(missing.map((path, i) => ({ type: 'toolCall', id: `missing-${i}`, name: 'read', arguments: { path } })), 'toolUse');
     missing.forEach((path, i) => message('toolResult', { toolName: 'read', toolCallId: `missing-${i}`, isError: true, content: text(`ENOENT: no such file or directory, open '${join(dir, path)}'`) }));
   }
-  assistant(text(empty ? '| File | Result |\n| --- | --- |\n| date.ts | 区域日期格式 |\n\nCalendar ready for review.' : 'Calendar ready for review.'));
+  assistant(text(scenario === 'empty' ? '| File | Result |\n| --- | --- |\n| date.ts | 区域日期格式 |\n\nCalendar ready for review.' : 'Calendar ready for review.'));
   writeFileSync(path, entries.map(entry => JSON.stringify(entry)).join('\n') + '\n');
 }
 
-async function check(theme, empty, mode) {
-  const path = join(dir, 'fixtures', `${mode}-${theme}-${empty}.jsonl`);
-  fixture(path, empty);
+async function check(theme, scenario, mode) {
+  const empty = scenario === 'empty';
+  const path = join(dir, 'fixtures', `${mode}-${theme}-${scenario}.jsonl`);
+  fixture(path, scenario);
   writeFileSync(join(dir, 'settings.json'), JSON.stringify({ tuiMode: mode, theme, quietStartup: true }));
   writeFileSync(join(dir, 'terrific.json'), JSON.stringify({ appearance: { enabled: true, settingsLanguage: 'en', header: false, editor: true } }));
   writeFileSync(join(dir, 'statusline.json'), JSON.stringify({ iconMode: 'plain' }));
@@ -123,6 +130,15 @@ async function check(theme, empty, mode) {
   try {
     await wait(/Calendar ready for review/);
     await delay(200);
+    if (scenario === 'edits') {
+      tmux('resize-window', '-t', 'gate', '-x', '48', '-y', '24');
+      const pane = await wait(/✗ Edit: tool-render\.ts/);
+      for (const file of editFiles) assert.ok(pane.includes(`✗ Edit: ${file}`), pane);
+      assert.equal(pane.split(editDir).length - 1, 2, pane);
+      assert.equal(pane.match(/Could not find the exact text/g)?.length, 2, pane);
+      shot('edits', 48, 24);
+      return;
+    }
     if (empty) {
       // Select a real table row into the private tmux server's buffer, not the system clipboard.
       const rows = screen().split('\n');
@@ -212,10 +228,11 @@ async function check(theme, empty, mode) {
 }
 
 for (const theme of ['dark', 'light']) {
-  await check(theme, false, 'fullscreen');
-  await check(theme, true, 'fullscreen');
+  await check(theme, 'normal', 'fullscreen');
+  await check(theme, 'empty', 'fullscreen');
+  await check(theme, 'edits', 'fullscreen');
 }
-await check('dark', false, 'regular');
+await check('dark', 'normal', 'regular');
 // tmux supplies the composited terminal cells, including the truecolor SGR runs.
 function luminance(rgb) {
   const [r, g, b] = rgb.map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
@@ -254,7 +271,7 @@ function decode(shot) {
         continue;
       }
       const measure = isReview ? (review >= 0 && x > review && x < shot.width - 2 && text.includes(' │')) :
-        /Search formatDate|src\/clock.ts · src|Read failed|date-picker|Need:|! Blocked|Files 28 changed/.test(text) || part === 'Blocked';
+        /Search formatDate|src\/clock.ts · src|Read failed|date-picker|Need:|! Blocked|Files 28 changed|✗ Edit:|Could not find the exact text/.test(text) || part === 'Blocked';
       const a = luminance(fg), b = luminance(bg);
       const ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
       if (measure && /[\p{L}\d]/u.test(part)) minimum = Math.min(minimum, ratio);
@@ -269,7 +286,7 @@ function decode(shot) {
     return runs;
   });
   assert.ok(Number.isFinite(minimum) && minimum >= 4.5, `${shot.label}: ${minimum}`);
-  if (shot.view === 'transcript' || shot.view === 'failures') assert.ok(Number.isFinite(marker) && marker >= 3, `${shot.label}: ${marker}`);
+  if (shot.view === 'transcript' || shot.view === 'failures' || shot.view === 'edits') assert.ok(Number.isFinite(marker) && marker >= 3, `${shot.label}: ${marker}`);
   report.contrast.push({ state: shot.label, minRatio: Number(minimum.toFixed(2)), ...(Number.isFinite(marker) ? { marker: Number(marker.toFixed(2)) } : {}) });
   return { label: shot.label, rows, paper, width: shot.width, height: shot.height };
 }

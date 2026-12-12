@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { stripVTControlCharacters } from "node:util";
 
 import { visibleWidth } from "@earendil-works/pi-tui";
 
@@ -345,6 +346,62 @@ test("OMP bash renders a redacted command and bounded output block", () => {
 	} finally {
 		controller.dispose();
 	}
+});
+
+test("OMP keeps both failed Edit targets readable at 48 columns live and on replay", () => {
+	const directory = "packages/interface/presentation/lib/compat/";
+	const cells = ["tool-render.ts", "index.ts"].map(file => instance(file, "edit", { path: directory + file }, {
+		content: [{ type: "text", text: `Could not find the exact text in ${directory}${file}. The old text must match exactly including all whitespace and newlines.` }],
+		isError: true,
+	}));
+	for (const [palette, red] of [["light", 31], ["dark", 91]] as const) {
+		const controller = createToolRenderController({
+			isEnabled: () => true, isOmpStyleEnabled: () => true, now: () => 500,
+			getTheme: () => ({ fg: (_tone, text) => `\x1b[${red}m${text}\x1b[39m` }),
+		});
+		try {
+			for (const cell of cells) controller.start({ ...cell, timestamp: 100 });
+			for (const cell of cells) controller.end({ ...cell, isError: true });
+			for (const replay of [false, true]) {
+				if (replay) controller.hydrate([
+					{ type: "message", message: { role: "assistant", content: cells.map(cell => ({ type: "toolCall", id: cell.toolCallId, name: "edit", arguments: cell.args })) } },
+					...cells.map(cell => ({ type: "message", message: { role: "toolResult", toolCallId: cell.toolCallId, toolName: "edit", ...cell.result } })),
+				], "/workspace/project");
+				for (const cell of cells) {
+					const rows = controller.render(replay ? { toolCallId: cell.toolCallId, toolName: "edit" } : cell, 48, () => ["native"]);
+					const text = rows.map(stripVTControlCharacters).join("\n");
+					assert.ok(rows.every(row => visibleWidth(row) <= 48));
+					assert.ok(text.includes(`✗ Edit: ${cell.toolCallId}`), `${palette} replay=${replay}\n${text}`);
+					assert.ok(text.includes(directory));
+					assert.match(text, /Could not find the exact text/);
+					assert.deepEqual(controller.render({ ...cell, expanded: true }, 48, () => ["native"]), ["native"]);
+				}
+			}
+		} finally { controller.dispose(); }
+	}
+});
+
+test("only a failed Edit wraps a target wider than its header", () => {
+	const controller = createToolRenderController({
+		isEnabled: () => true, isOmpStyleEnabled: () => true, getTheme: () => undefined, now: () => 500,
+	});
+	const file = "日期选择组件.integration.test.spec.ts";
+	const args = { path: `src/${file}` };
+	try {
+		const pending = instance("pending", "edit", args);
+		const success = instance("success", "edit", args, { content: [], isError: false });
+		for (const cell of [pending, success]) {
+			const rows = controller.render(cell, 48, () => ["native"]);
+			assert.match(rows[1]!, /Edit: src\/日期/);
+			assert.equal(rows.length, 4);
+		}
+		const failed = instance("failed", "edit", args, { content: [{ type: "text", text: "No match" }], isError: true });
+		const rows = controller.render(failed, 48, () => ["native"]);
+		assert.ok(rows.every(row => visibleWidth(row) <= 48));
+		assert.ok(rows[2]!.includes(file));
+		assert.match(rows[3]!, /src\//);
+		assert.match(rows[4]!, /No match/);
+	} finally { controller.dispose(); }
 });
 
 test("OMP edit renders a bounded file diff block", () => {
