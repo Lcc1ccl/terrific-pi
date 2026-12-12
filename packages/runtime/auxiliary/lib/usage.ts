@@ -56,25 +56,47 @@ export interface AuxiliaryUsageTotals {
 	tokens: number;
 	cost: number;
 	hasUnknownCost: boolean;
+	missingUsage: number;
+	missingCost: number;
+}
+
+export function summarizeAuxiliaryUsage(entries: readonly Pick<AuxiliaryUsageEntryV1, "usage">[]): AuxiliaryUsageTotals {
+	let tokens = 0, cost = 0, missingUsage = 0, missingCost = 0;
+	for (const { usage } of entries) {
+		if (usage) tokens += usage.totalTokens;
+		else missingUsage++;
+		if (usage?.cost !== undefined) cost += usage.cost.total;
+		else missingCost++;
+	}
+	return { calls: entries.length, tokens, cost, missingUsage, missingCost, hasUnknownCost: missingCost > 0 };
+}
+
+export function tokenLabel(tokens: number, compact = false): string {
+	return `${compact && tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : tokens.toLocaleString("en-US")} tokens`;
+}
+
+export function formatAuxiliaryUsage(summary: AuxiliaryUsageTotals, compact = false): string {
+	const { calls, tokens, cost, missingUsage, missingCost } = summary;
+	const parts = [];
+	if (missingUsage < calls) parts.push(tokenLabel(tokens, compact));
+	if (missingUsage) parts.push(missingUsage === calls ? "用量未返回" : `${missingUsage} 笔用量未返回`);
+	if (missingCost < calls) {
+		const amount = cost > 0 && cost < 0.01 ? "<$0.01" : `$${cost.toFixed(2)}`;
+		parts.push(missingCost ? `${amount} (+${missingCost} 笔未提供)` : amount);
+	} else if (!compact || calls > 1) parts.push("费用未提供");
+	return parts.join(" · ");
 }
 
 export function aggregateAuxiliaryUsage(entries: readonly BranchEntry[]): AuxiliaryUsageTotals {
-	let calls = 0;
-	let tokens = 0;
-	let cost = 0;
-	let hasUnknownCost = false;
+	const attempts: AuxiliaryUsageEntryV1[] = [];
 	const seen = new Set<string>();
 	for (const entry of entries) {
 		if (entry.type !== "custom" || entry.customType !== AUXILIARY_USAGE_ENTRY_TYPE || !isAuxiliaryUsageEntry(entry.data)) continue;
 		if (seen.has(entry.data.id)) continue;
 		seen.add(entry.data.id);
-		calls += 1;
-		tokens += entry.data.usage?.totalTokens ?? 0;
-		const total = entry.data.usage?.cost?.total;
-		if (typeof total === "number" && Number.isFinite(total)) cost += total;
-		else hasUnknownCost = true;
+		attempts.push(entry.data);
 	}
-	return { calls, tokens, cost, hasUnknownCost };
+	return summarizeAuxiliaryUsage(attempts);
 }
 
 export class ActiveTaskTracker {

@@ -609,7 +609,7 @@ test("subagent launch and wait results retain their native renderer across lifec
 			now: () => 1_000,
 		});
 		try {
-			for (const name of ["subagent", "subagent_wait"]) {
+			for (const name of ["subagent", "subagent_wait", "web_research", "aux_summarize"]) {
 				const tool = instance(`${name}-async`, name, { async: true });
 				controller.start({ toolCallId: tool.toolCallId, toolName: name, args: {}, cwd: "/tmp" });
 				for (const result of [undefined, { content: [{ type: "text", text: "Async: scout [run-id]\nThe async run is detached and running in the background." }] }]) {

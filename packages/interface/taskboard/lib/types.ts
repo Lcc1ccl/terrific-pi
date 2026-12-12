@@ -27,8 +27,14 @@ export interface ProcessArtifact {
 	ref?: string;
 }
 
+export interface BranchGoal {
+	id: string;
+	status: "active" | "paused" | "budget_limited" | "complete";
+}
+
 export interface ProcessSnapshot {
 	version: 1;
+	phase?: { goalId: string; index: number };
 	title: string;
 	status: ProcessStatus;
 	steps: ProcessStep[];
@@ -110,6 +116,8 @@ export interface RuntimeControlState {
 }
 
 export interface TaskboardRenderState {
+	goal?: BranchGoal;
+	history?: readonly ProcessSnapshot[];
 	viewMode: TaskboardViewMode;
 	activityMode: TaskboardActivityMode;
 	maxPanelLines?: number;

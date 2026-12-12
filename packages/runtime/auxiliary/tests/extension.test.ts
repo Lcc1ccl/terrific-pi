@@ -85,7 +85,7 @@ describe("auxiliary extension registration", () => {
 		}), { block: true, reason: "git_finalize must be the only tool call in its assistant response" });
 	});
 
-	test("reports each auxiliary attempt and one aggregate after the settled main turn", async () => {
+	test("reports multiple attempts once and leaves single tool receipts to the tool", async () => {
 		const previous = process.env.PI_CODING_AGENT_DIR;
 		const agentDir = mkdtempSync(join(tmpdir(), "aux-usage-reports-"));
 		process.env.PI_CODING_AGENT_DIR = agentDir;
@@ -135,17 +135,50 @@ describe("auxiliary extension registration", () => {
 			events.emit("terrific-pi:auxiliary-usage:ingest-v1", attempt("one", "ok", 100, 20));
 			events.emit("terrific-pi:auxiliary-usage:ingest-v1", attempt("two", "timeout", 0, 0));
 			assert.equal(entries.length, 2);
-			assert.equal(notifications.filter((message) => message.startsWith("Aux call")).length, 2);
-			assert.equal(notifications.some((message) => message.startsWith("Aux turn")), false);
-			assert.match(notifications.find((message) => message.includes("· timeout ·")) ?? "", /usage unknown.*cost unknown/i);
-
+			assert.deepEqual(notifications, []);
 			await hooks.get("agent_settled")?.[0]({}, ctx);
-			const total = notifications.find((message) => message.startsWith("Aux turn")) ?? "";
-			assert.match(total, /2 calls.*1 ok.*1 timeout/i);
-			assert.match(total, /in 100.*out 20.*cache 5.*usage unknown.*\$0\.01 \+ unknown/i);
+			assert.equal(notifications.length, 1);
+			assert.match(notifications[0]!, /2 次.*成功 1.*超时 1.*125 tokens.*1 笔.*\$0.01.*1 笔未提供/);
+			events.emit("terrific-pi:auxiliary-usage:ingest-v1", attempt("solo", "ok", 10, 2));
+			await hooks.get("agent_settled")?.[0]({}, ctx);
+			assert.equal(notifications.length, 1);
 		} finally {
 			if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
 			else process.env.PI_CODING_AGENT_DIR = previous;
+		}
+	});
+
+	test("settles manual compression immediately on success and failure without leaking into the next turn", async () => {
+		const old = process.env.PI_CODING_AGENT_DIR;
+		const dir = mkdtempSync(join(tmpdir(), "aux-manual-"));
+		process.env.PI_CODING_AGENT_DIR = dir;
+		writeFileSync(join(dir, "terrific.json"), JSON.stringify({ auxiliary: { usageReports: true } }));
+		const hooks = new Map<string, any>(), events = new Events();
+		const notices: string[] = [];
+		const original = AuxiliaryRuntime.prototype.compact;
+		auxiliary({ events, registerTool() {}, registerCommand() {}, getSessionName: () => "named", appendEntry() {},
+			on: (name: string, handler: unknown) => hooks.set(name, handler) } as never);
+		const ctx = { hasUI: true, isIdle: () => true, sessionManager: { getBranch: () => [] },
+			ui: { setStatus() {}, notify: (s: string) => notices.push(s) } };
+		try {
+			for (const status of ["ok", "error"]) {
+				(AuxiliaryRuntime.prototype as any).compact = async () => {
+					events.emit("terrific-pi:auxiliary-usage:ingest-v1", { version: 1, id: status, task: "compression", executor: "call",
+						provider: "test", model: "test", thinking: "low", status, fallbackIndex: 0, startedAt: 1, durationMs: 12 });
+					if (status === "error") throw new Error("no compression");
+					return { summary: "done" };
+				};
+				await hooks.get("session_before_compact")({ reason: "manual" }, ctx);
+				assert.equal(notices.length, 1);
+				assert.match(notices[0]!, status === "ok" ? /✓ 上下文压缩/ : /上下文压缩失败/);
+				await hooks.get("agent_settled")({}, ctx);
+				assert.equal(notices.length, 1);
+				notices.length = 0;
+			}
+		} finally {
+			AuxiliaryRuntime.prototype.compact = original;
+			if (old === undefined) delete process.env.PI_CODING_AGENT_DIR;
+			else process.env.PI_CODING_AGENT_DIR = old;
 		}
 	});
 
@@ -181,7 +214,8 @@ describe("auxiliary extension registration", () => {
 			});
 			await hooks.get("before_agent_start")?.[0]({}, ctx);
 			await hooks.get("agent_settled")?.[0]({}, ctx);
-			assert.match(notifications.find((message) => message.startsWith("Aux turn")) ?? "", /1 call.*in 40.*out 10.*\$0\.02/i);
+			assert.equal(notifications.length, 1);
+			assert.match(notifications[0]!, /上下文压缩.*50 tokens.*\$0\.02/);
 		} finally {
 			if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
 			else process.env.PI_CODING_AGENT_DIR = previous;
@@ -233,7 +267,7 @@ describe("auxiliary extension registration", () => {
 			await hooks.get("session_start")?.[0]({}, ctx);
 			await commands.get("aux").handler("summarize source text", ctx);
 			assert.equal(editorText, "summary");
-			assert.match(notifications.find((message) => message.startsWith("Aux command")) ?? "", /1 call.*in 3.*out 2.*\$0\.01/i);
+			assert.match(notifications.find((message) => message.includes("摘要")) ?? "", /5 tokens.*\$0\.01/);
 			assert.equal(notifications.some((message) => message.startsWith("Aux turn")), false);
 		} finally {
 			AuxiliaryRuntime.prototype.call = originalCall;
@@ -320,9 +354,9 @@ describe("auxiliary extension registration", () => {
 				usage: { input: 4, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 5 },
 			});
 			await hooks.get("agent_settled")?.[0]({}, ctx);
-			assert.match(notifications.find((message) => message.startsWith("Aux call web_research")) ?? "", /usage unknown.*cost unknown/i);
-			assert.match(notifications.find((message) => message.startsWith("Aux call text_summary")) ?? "", /provider_error/i);
-			assert.match(notifications.find((message) => message.startsWith("Aux turn")) ?? "", /in 4.*out 1.*usage unknown.*cost unknown/i);
+			assert.equal(notifications.length, 1);
+			assert.match(notifications[0]!, /失败 1.*5 tokens.*1 笔.*费用未提供/);
+			assert.doesNotMatch(notifications[0]!, /unknown|in 0|cache 0/i);
 		} finally {
 			if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
 			else process.env.PI_CODING_AGENT_DIR = previous;
@@ -389,8 +423,8 @@ describe("auxiliary extension registration", () => {
 			const tree = hooks.get("session_tree")?.[0];
 			assert.ok(tree);
 			await tree({}, ctx);
-			assert.equal(entries.some((entry) => entry.id === "title-aborted-1"), true);
-			assert.match(notifications.find((message) => message.startsWith("Aux turn")) ?? "", /1 aborted.*in 3.*\$0\.01/i);
+			assert.equal(entries.some((entry) => entry.id === "title-aborted-1"), false, "a late cancellation must not be persisted on the destination branch");
+			assert.equal(notifications.length, 0);
 
 			hooks.get("agent_settled")?.[0]({}, ctx);
 			assert.equal(titleCalls, 2);
@@ -398,7 +432,8 @@ describe("auxiliary extension registration", () => {
 			assert.match(titlePrompt, /CJK.*2.*ASCII.*1/);
 			await hooks.get("session_shutdown")?.[0]({}, ctx);
 			assert.equal(entries.some((entry) => entry.id === "title-aborted-2"), true);
-			assert.equal(notifications.filter((message) => message.startsWith("Aux turn")).length, 2);
+			assert.equal(notifications.length, 1);
+			assert.match(notifications[0]!, /标题生成已取消.*3 tokens.*\$0\.01/);
 		} finally {
 			AuxiliaryRuntime.prototype.call = originalCall;
 			if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -483,7 +518,7 @@ describe("auxiliary extension registration", () => {
 				? "invalid research output"
 				: "ok\nhttps://one.test\nhttps://two.test\nhttps://three.test";
 			events.emit("prompt-template:subagent:response", {
-				version: 1, requestId: request.requestId, status: "completed", output,
+				version: 1, requestId: request.requestId, status: "completed", output, tokens: 19827,
 			});
 		});
 		try {
@@ -500,7 +535,56 @@ describe("auxiliary extension registration", () => {
 			assert.match(result.content[0].text, /three\.test/);
 			assert.deepEqual(attempted, ["test/primary", "test/fallback"]);
 			assert.deepEqual(entries.map((entry) => entry.data.status), ["error", "ok"]);
+			assert.equal(entries[0]!.data.usage.totalTokens, 19827);
+			assert.equal(result.details.sourceCount, 3);
+			const render = (expanded: boolean) => tools.get("web_research").renderResult(result, { expanded }, { fg: (_: string, s: string) => s }, {}).render(120).join("\n");
+			assert.match(render(false), /联网研究.*3 来源.*19.8k.*2 次/);
+			assert.doesNotMatch(render(false), /three.test|unknown/);
+			assert.match(render(true), /three.test[\s\S]*费用未提供/);
 		} finally {
+			if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+			else process.env.PI_CODING_AGENT_DIR = previous;
+		}
+	});
+
+	test("uses the session and branch generation for delayed titles across fresh event contexts", async () => {
+		const original = AuxiliaryRuntime.prototype.call;
+		const previous = process.env.PI_CODING_AGENT_DIR;
+		const dir = mkdtempSync(join(tmpdir(), "aux-owner-"));
+		process.env.PI_CODING_AGENT_DIR = dir;
+		writeFileSync(join(dir, "terrific.json"), JSON.stringify({ auxiliary: { usageReports: true } }));
+		try {
+			for (const navigate of [false, true]) {
+				const events = new Events();
+				const hooks = new Map<string, any>();
+				const titles: string[] = [], receipts: string[] = [], recorded: string[] = [];
+				let release!: () => void;
+				const delayed = new Promise<void>(resolve => { release = resolve; });
+				(AuxiliaryRuntime.prototype as any).call = async (request: any) => {
+					await delayed;
+					if (request.shouldRecordAttempt()) events.emit("terrific-pi:auxiliary-usage:ingest-v1", {
+						version: 1, id: "owner", task: "title_generation", executor: "call", provider: "test", model: "test",
+						thinking: "off", status: "ok", fallbackIndex: 0, startedAt: 1, durationMs: 2,
+					});
+					return { text: "Title" };
+				};
+				auxiliary({ events, registerCommand() {}, registerTool() {}, on: (name: string, fn: unknown) => hooks.set(name, fn),
+					getSessionName: () => undefined, setSessionName: (s: string) => titles.push(s),
+					appendEntry: (key: string) => recorded.push(key) } as never);
+				const ctx = () => ({ hasUI: true, isIdle: () => true, modelRegistry: {},
+					sessionManager: { getSessionId: () => "same", getBranch: () => ["user", "assistant"].map(role => ({ type: "message", message: { role, content: role } })) },
+					ui: { notify: (text: string) => receipts.push(text), setStatus() {} } });
+				await hooks.get("session_start")({}, ctx());
+				await hooks.get("agent_settled")({}, ctx());
+				await hooks.get(navigate ? "session_tree" : "input")({}, ctx());
+				release();
+				await new Promise<void>(resolve => setImmediate(resolve));
+				assert.deepEqual(titles, navigate ? [] : ["Title"]);
+				assert.equal(recorded.length, navigate ? 0 : 1);
+				assert.equal(receipts.length, navigate ? 0 : 1);
+			}
+		} finally {
+			AuxiliaryRuntime.prototype.call = original;
 			if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
 			else process.env.PI_CODING_AGENT_DIR = previous;
 		}
@@ -550,10 +634,10 @@ describe("auxiliary extension registration", () => {
 					usage: { input: 3, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 4, cost: { total: 0.01 } },
 				});
 				if (treeChange) await hooks.get("session_tree")?.[0]({}, ctx);
+				else await hooks.get("input")?.[0]({}, { ...ctx, isIdle: () => true });
 				await new Promise<void>((resolve) => setImmediate(resolve));
-				const reports = notifications.filter((message) => message.startsWith("Aux turn"));
-				assert.equal(reports.length, 1);
-				assert.match(reports[0] ?? "", /in 3.*out 1.*\$0\.01/i);
+				assert.equal(notifications.length, 1);
+				assert.match(notifications[0]!, /4 tokens.*\$0\.01/);
 			}
 		} finally {
 			if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -676,7 +760,7 @@ describe("auxiliary command interaction", () => {
 		assert.match(message, /trigger title_generation: waiting for first completed exchange/);
 		assert.match(message, /text_summary: aux/);
 		assert.match(message, /git finalize: confirm on .*headless off .*push on/);
-		assert.match(message, /usage: 3 calls .*12 tokens .*\$0\.25 .*unknown cost/);
+		assert.match(message, /usage: 3 calls .*12 tokens .*\$0\.25 .*2 笔未提供/);
 		assert.match(message, /recent auxiliary errors: web_research=timeout/);
 		assert.doesNotMatch(message, /pilot_router/);
 		await commands.get("aux").handler("tasks", {

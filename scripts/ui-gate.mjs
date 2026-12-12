@@ -36,7 +36,25 @@ function fixture(path, scenario) {
   message('user', { content: text('Check date formats · 检查日期格式') });
   assistant(text(Array.from({ length: 60 }, (_, i) => `Line ${100 + i} · history`).join('\n\n')));
   message('user', { content: text('Update the calendar · 调整日期显示') });
-  if (scenario === 'edits') {
+  if (scenario === 'phase' || scenario === 'continued') {
+    const phase = { goalId: 'gate-goal', index: 1 };
+    custom('pi-goal', { goal: { version: 1, id: phase.goalId, status: 'active' } });
+    const snapshot = { version: 1, phase, title: 'Folderit · 官网发布与长文件名回归测试', status: 'completed', artifacts: [],
+      startedAt: time, updatedAt: time, verification: '首轮检查通过',
+      steps: ['检查', '更新', '保存', '回归', '验收'].map(text => ({ text, status: 'done' })) };
+    custom('process-view-state-v1', { version: 1, viewMode: 'compact', cleared: false, snapshot });
+    if (scenario === 'continued') {
+      custom('process-view-state-v1', { version: 1, viewMode: 'compact', cleared: false, snapshot: {
+        ...snapshot, phase: { ...phase, index: 2 }, title: '暂存架与附件', status: 'blocked', blocker: '确认每个附件上限20MB或50MB', verification: undefined,
+        steps: [{ text: '核对暂存架', status: 'done' }, { text: '复测附件', status: 'active' }, { text: '附件投递', status: 'pending' },
+          { text: '网站', status: 'pending' }, { text: '独立核验', status: 'pending' }],
+      } });
+    }
+    for (const [name, details] of [['web_research', { sourceCount: 4, tokens: 19827 }], ['aux_summarize', { chunks: 3 }]]) {
+      assistant([{ type: 'toolCall', name, id: name, arguments: {} }], 'toolUse');
+      message('toolResult', { toolName: name, toolCallId: name, isError: false, details, content: text('Expanded receipt only') });
+    }
+  } else if (scenario === 'edits') {
     assistant(editFiles.map(file => ({ type: 'toolCall', id: file, name: 'edit', arguments: { path: editDir + file } })), 'toolUse');
     for (const file of editFiles) message('toolResult', { toolName: 'edit', toolCallId: file, isError: true,
       content: text(`Could not find the exact text in ${editDir}${file}. The old text must match exactly including all whitespace and newlines.`) });
@@ -69,6 +87,8 @@ async function check(theme, scenario, mode) {
   writeFileSync(join(dir, 'terrific.json'), JSON.stringify({ appearance: { enabled: true, settingsLanguage: 'en', header: false, editor: true } }));
   writeFileSync(join(dir, 'statusline.json'), JSON.stringify({ iconMode: 'plain' }));
   const extensions = ['statusline', 'appearance', 'taskboard', 'presentation'].flatMap(name => ['-e', join(root, `packages/interface/${name}/extensions/${name}.ts`)]);
+  if (scenario === 'phase' && process.env.PI_GATE_GOAL) extensions.push('-e', process.env.PI_GATE_GOAL);
+  extensions.push('-e', join(root, 'packages/runtime/auxiliary/extensions/auxiliary.ts'));
   tmux('new-session', '-d', '-s', 'gate', '-c', dir, '-x', '80', '-y', '24', 'env', `PI_CODING_AGENT_DIR=${dir}`, 'COLORTERM=truecolor', 'OPENAI_API_KEY=offline-fixture', 'pi', '--offline', '--no-approve', '--no-context-files', '--no-mcp', '--no-skills', '--no-extensions', ...extensions, '--session', path);
   const screen = () => tmux('capture-pane', '-pt', 'gate');
   const key = (...keys) => tmux('send-keys', '-t', 'gate', ...keys);
@@ -84,6 +104,12 @@ async function check(theme, scenario, mode) {
     theme, width, height, view, label: `${theme} / ${mode} / ${view} / ${width}x${height} / ${focus}`,
     rows: tmux('capture-pane', '-ept', 'gate:0').trimEnd().split('\n'),
   });
+  const click = marker => {
+    const index = screen().split('\n').findIndex(row => row.includes(marker));
+    assert.ok(index >= 0, screen());
+    const press = `\x1b[<0;5;${index + 1}`;
+    key('-H', ...[...Buffer.from(`${press}M${press}m`)].map(n => n.toString(16)));
+  };
   const checkFocus = view => {
     shot(view);
     if (mode !== 'fullscreen') return;
@@ -130,6 +156,58 @@ async function check(theme, scenario, mode) {
   try {
     await wait(/Calendar ready for review/);
     await delay(200);
+    if (scenario === 'phase' || scenario === 'continued') {
+      const first = scenario === 'phase';
+      const reason = first ? /目标继续/ : /确认每个附件上限20MB或50MB/;
+      const initial = await wait(reason);
+      assert.match(initial, /联网研究.*4 来源.*19.8k/);
+      assert.match(initial, /摘要.*3 分块/);
+      assert.doesNotMatch(initial, /Expanded receipt only|unknown|✓ Done/);
+      checkFocus(scenario);
+      for (const width of [28, 32, 40, 48, 60, 80, 120]) for (const height of [14, 24]) {
+        tmux('resize-window', '-t', 'gate', '-x', String(width), '-y', String(height));
+        await delay(180);
+        const folded = await wait(reason);
+        assert.match(folded, /▸/);
+        assert.doesNotMatch(folded, /✓ Done/);
+        if (width <= 32 && height === 14 && !first) shot('continued-folded', width, height);
+        if (mode === 'fullscreen') {
+          click('▸');
+          await wait(/▾/);
+          const expanded = await wait(first ? /✓ 验收/ : /复测附件/);
+          const rows = expanded.trimEnd().split('\n');
+          assert.ok(rows.length <= height && rows.every(row => visibleWidth(row) <= width), expanded);
+          assert.match(expanded, reason);
+          if (width < 48 || height === 14) assert.doesNotMatch(expanded, /▾ Taskboard/);
+          if (width <= 32 && height === 14 && !first) {
+            assert.match(expanded, /\/taskboard inspect/);
+            shot('continued-more', width, height);
+          }
+          if (width === 40 && height === 14 || width === 32 && height === 24) shot(scenario + '-open', width, height);
+          click('▾');
+          await wait(/▸/);
+          key('focus-ok');
+          await wait(/focus-ok/);
+          key('C-u');
+          await wait(/focus-ok/, true);
+        }
+        report.cases.push({ theme, mode, view: scenario, width, height, click: mode === 'fullscreen' });
+      }
+      key('/taskboard full', 'Enter');
+      await wait(/▾ Taskboard/);
+      key('/taskboard compact', 'Enter');
+      await wait(/▸/);
+      await wait(/▾ Taskboard/, true);
+      if (first && process.env.PI_GATE_GOAL) {
+        key('/goal pause', 'Enter');
+        await wait(/▸ 目标已暂停/);
+        key('/goal clear', 'Enter');
+        await wait(/▸ 目标已暂停/, true);
+        assert.doesNotMatch(screen(), /▸ 目标继续/);
+        report.idleGoal = [...(report.idleGoal ?? []), theme];
+      }
+      return;
+    }
     if (scenario === 'edits') {
       tmux('resize-window', '-t', 'gate', '-x', '48', '-y', '24');
       const pane = await wait(/✗ Edit: tool-render\.ts/);
@@ -210,14 +288,13 @@ async function check(theme, scenario, mode) {
       await wait(/Jump to latest/);
       const history = screen().match(/Line 1\d\d/g);
       assert.ok(history?.length > 2, screen());
-      const toggle = () => key('-H', '1b', '5b', '39', '38', '3b', '36', '75'); // Ctrl+Shift+B
-      toggle();
+      click('▸');
       await wait(/Taskboard.*Blocked/);
       // A taller HUD hides the upper rows, but must not leave the history viewport.
       const expanded = screen();
       assert.ok(history.some(marker => expanded.includes(marker)), `${history}\n${expanded}`);
       assert.doesNotMatch(screen(), /Calendar ready/);
-      toggle();
+      click('▾');
       await wait(/Need: 请选择日期格式/);
       await wait(/Taskboard.*Blocked/, true);
       assert.deepEqual(screen().match(/Line 1\d\d/g), history);
@@ -228,10 +305,13 @@ async function check(theme, scenario, mode) {
 }
 
 for (const theme of ['dark', 'light']) {
+  await check(theme, 'phase', 'fullscreen');
+  await check(theme, 'continued', 'fullscreen');
   await check(theme, 'normal', 'fullscreen');
   await check(theme, 'empty', 'fullscreen');
   await check(theme, 'edits', 'fullscreen');
 }
+await check('dark', 'continued', 'regular');
 await check('dark', 'normal', 'regular');
 // tmux supplies the composited terminal cells, including the truecolor SGR runs.
 function luminance(rgb) {
@@ -270,12 +350,13 @@ function decode(shot) {
         }
         continue;
       }
-      const measure = isReview ? (review >= 0 && x > review && x < shot.width - 2 && text.includes(' │')) :
+      const measure = /^(phase|continued)/.test(shot.view) ? /▸|▾|联网研究|摘要|附件|本阶段|目标继续|首轮检查|✓ |○ |● |taskboard inspect/.test(text) :
+        isReview ? (review >= 0 && x > review && x < shot.width - 2 && text.includes(' │')) :
         /Search formatDate|src\/clock.ts · src|Read failed|date-picker|Need:|! Blocked|Files 28 changed|✗ Edit:|Could not find the exact text/.test(text) || part === 'Blocked';
       const a = luminance(fg), b = luminance(bg);
       const ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
       if (measure && /[\p{L}\d]/u.test(part)) minimum = Math.min(minimum, ratio);
-      if (measure && /[•✗◆!]/u.test(part)) marker = Math.min(marker, ratio);
+      if (measure && /[•✗◆!▸▾✓]/u.test(part)) marker = Math.min(marker, ratio);
       for (const { segment } of graphemes.segment(part)) {
         const width = visibleWidth(segment);
         runs.push({ x, width, part: segment, fg, bg, bold });

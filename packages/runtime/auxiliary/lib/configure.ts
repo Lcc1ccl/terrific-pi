@@ -340,7 +340,7 @@ function mainMenuItems(deps: AuxiliaryConfiguratorDeps, state: ConfiguratorState
 		{
 			id: "usageReports",
 			label: `Usage reports: ${state.config.usageReports ? "on" : "off"}`,
-			description: "Shows one notification for each auxiliary call and one aggregate for each settled main turn or scoped command.",
+			description: "Shows a single background result or a combined usage report for multiple attempts per turn or command.",
 		},
 		{
 			id: "default",

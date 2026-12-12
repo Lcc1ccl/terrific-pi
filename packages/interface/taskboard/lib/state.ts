@@ -480,6 +480,8 @@ export function isProcessTelemetry(value: unknown, snapshot: ProcessSnapshot): v
 export function isProcessSnapshot(value: unknown): value is ProcessSnapshot {
 	if (!isRecord(value)
 		|| value.version !== 1
+		|| (value.phase !== undefined && (!isRecord(value.phase) || !isCleanText(value.phase.goalId, 128, true)
+			|| !Number.isSafeInteger(value.phase.index) || Number(value.phase.index) < 1))
 		|| !isCleanText(value.title, 120, true)
 		|| typeof value.status !== "string"
 		|| !PROCESS_STATUSES.has(value.status as ProcessStatus)

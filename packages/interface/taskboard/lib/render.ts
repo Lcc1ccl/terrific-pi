@@ -155,32 +155,56 @@ function formatTokenPair(usage: { input: number; output: number }): string {
 	return `↑${formatTokens(usage.input)} ↓${formatTokens(usage.output)}`;
 }
 
-function compactSummary(state: TaskboardRenderState, width: number, theme: ProcessTheme): string {
+function compactSummary(state: TaskboardRenderState, width: number, theme: ProcessTheme): string[] {
 	const snapshot = state.snapshot!;
 	const meta = STATUS_META[snapshot.status];
-	const current = currentStep(snapshot);
-	const elapsed = formatElapsed(stepElapsedMs(telemetryForStep(snapshot, state.telemetry, current), state.now));
-	const symbol = theme.fg(meta.tone, snapshot.status === "running" ? meta.symbol : `${meta.symbol} ${meta.label}`);
+	const current = currentStep(snapshot)!;
+	const elapsed = stepElapsedMs(telemetryForStep(snapshot, state.telemetry, current), state.now);
 	const progress = stepProgress(snapshot, current);
-	const currentLabel = width >= 90 ? "Now: " : "";
-	const fixed = `${symbol}  · ${progress} · ${currentLabel} · ${elapsed}`;
-	const available = width - visibleWidth(fixed);
-	if (available < 8) return truncateToWidth(`${symbol} ${progress} · ${elapsed}`, width);
-	const goalWidth = Math.max(4, Math.floor(available * 0.52));
-	const currentWidth = Math.max(4, available - goalWidth);
-	const goal = truncateToWidth(snapshot.title, goalWidth, "…");
-	const focus = truncateToWidth(current?.text ?? snapshot.title, currentWidth, "…");
-	return `${symbol} ${goal} · ${progress} · ${currentLabel}${focus} · ${elapsed}`;
+	const status = goalStatus(state);
+	const label = status || (snapshot.status === "running" ? meta.symbol : `${meta.symbol} ${meta.label}`);
+	const prefix = `▸ ${status ? label : theme.fg(meta.tone, label)}`;
+	const phase = phaseLabel(snapshot);
+	const time = elapsed === undefined || snapshot.status !== "running" ? "" : ` · ${formatElapsed(elapsed)}`;
+	const heading = [prefix, phase, snapshot.title].filter(Boolean).join(" · ");
+	const shortHeading = `▸ ${[phase, snapshot.title].filter(Boolean).join(" · ")}`;
+	const single = `${heading} · ${progress} · ${current.text}${time}`;
+	if (width >= 80 && snapshot.status === "running" && visibleWidth(single) <= width) return [single];
+	const reason = snapshot.status === "running" ? undefined : detailLine(snapshot);
+	const action = snapshot.status === "completed" && phase ? `✓ 本阶段 ${progress} 已完成` : reason ?? current.text;
+	const position = snapshot.status === "completed" ? progress : `第 ${snapshot.steps.indexOf(current) + 1} 步`;
+	if (width < 48) {
+		if (snapshot.status === "completed" && state.goal?.status === "active") return [shortHeading, `  ✓ 本阶段 ${progress} · 目标继续`];
+		const tag = !reason && snapshot.status !== "completed" ? `${position}  ` : "";
+		const body = fitFact(action, width, reason ? snapshot.blocker ?? snapshot.verification ?? snapshot.update ?? action : action, tag);
+		return [snapshot.status === "running" && !status ? shortHeading : heading, theme.bold(body)];
+	}
+	const suffix = snapshot.status === "completed" && phase ? "" : ` · ${progress}`;
+	const title = truncateToWidth(heading, width - visibleWidth(suffix), "…");
+	const room = visibleWidth(heading + suffix + time) <= width;
+	const body = reason ? snapshot.blocker ?? snapshot.verification ?? snapshot.update ?? action : action;
+	return [title + suffix + (room ? time : ""), theme.bold(fitFact(action, width, body))];
+}
+
+function phaseLabel(snapshot: ProcessSnapshot): string {
+	return snapshot.phase ? `第 ${snapshot.phase.index} 阶段` : "";
+}
+
+export function goalStatus(state: TaskboardRenderState): string {
+	switch (state.goal?.status) {
+		case "paused": return "目标已暂停";
+		case "budget_limited": return "目标预算用尽";
+		case "complete": return "目标已完成";
+		case "active": return state.snapshot?.status === "completed" ? "目标继续" : "";
+		default: return "";
+	}
 }
 
 function compactLines(state: TaskboardRenderState, width: number, theme: ProcessTheme): string[] {
 	const snapshot = state.snapshot!;
-	const lines = [compactSummary(state, width, theme)];
+	const lines = compactSummary(state, width, theme);
+	if (snapshot.status !== "running" || width < 72) return lines;
 	const detail = detailLine(snapshot);
-	if (snapshot.status !== "running" && detail) {
-		lines.push(`  ${snapshot.status === "blocked" ? theme.bold(detail) : detail}`);
-		return lines;
-	}
 	if (state.activityMode === "full") {
 		const activity = formatActivity(state.activity);
 		if (activity.text) lines.push(`  ${activity.active ? "↳ " : ""}${activity.text}`);
@@ -288,6 +312,39 @@ function hiddenPanelSummary(items: readonly PanelItem[]): string {
 	return `+${items.length} hidden${categories.length > 0 ? ` (${categories.join(", ")})` : ""}`;
 }
 
+function fitFact(line: string, width: number, plain: string, tag = ""): string {
+	for (const candidate of [`  ${tag}${line}`, `  ${plain}`, plain]) {
+		if (visibleWidth(candidate) <= width) return candidate;
+	}
+	return truncateToWidth(plain, width, "…");
+}
+
+function pastPhase(item: ProcessSnapshot): string {
+	return `✓ ${phaseLabel(item)} · ${item.title} · ${item.verification ?? item.update ?? ""}`;
+}
+
+function smallPanel(state: TaskboardRenderState, width: number, budget: number, theme: ProcessTheme): string[] {
+	const snapshot = state.snapshot!;
+	const status = goalStatus(state) || (snapshot.status === "running" ? "" : STATUS_META[snapshot.status].label);
+	const lines = [`▾ ${[status, phaseLabel(snapshot), snapshot.title].filter(Boolean).join(" ")}`];
+	const facts = detailLine(snapshot);
+	if (facts && snapshot.status !== "running") lines.push(theme.bold(fitFact(facts, width, snapshot.blocker ?? snapshot.update ?? snapshot.verification ?? facts)));
+	const items = snapshot.steps.map(step => ({
+		priority: step.status === "active" || step.status === "failed" ? 0 : step.status === "pending" ? 2 : 3,
+		text: `${stepSymbol(step)} ${step.text}`,
+	}));
+	const previous = state.history ?? [];
+	if (previous.length) items.push({ priority: 1, text: `  ${pastPhase(previous[0]!)}` });
+	const hidden = Math.max(0, previous.length - 1);
+	const available = budget - lines.length;
+	const count = items.length + hidden > available ? Math.max(0, available - 1) : items.length;
+	const selected = new Set([...items].sort((a, b) => a.priority - b.priority).slice(0, count));
+	for (const item of items) if (selected.has(item)) lines.push(item.text);
+	const more = items.length + hidden - count;
+	if (more) lines.push(fitFact(`… 另有 ${more} 项 · /taskboard inspect`, width, "… /taskboard inspect"));
+	return fit(lines, width);
+}
+
 function detailPanelLines(
 	state: TaskboardRenderState,
 	width: number,
@@ -297,13 +354,13 @@ function detailPanelLines(
 	if (width < 1) return [];
 	const snapshot = state.snapshot!;
 	const meta = STATUS_META[snapshot.status];
-	const current = currentStep(snapshot);
+	const current = snapshot.status === "completed" ? undefined : currentStep(snapshot);
 	const progress = stepProgress(snapshot, current);
 	const currentMetric = telemetryForStep(snapshot, state.telemetry, current);
 	const totalElapsed = formatElapsed(totalElapsedMs(state.telemetry, state.now));
 	const currentElapsed = formatElapsed(stepElapsedMs(currentMetric, state.now));
 	const items: PanelItem[] = [
-		{ kind: "detail", order: 10, priority: 6, text: ` Time: total ${totalElapsed} · current ${currentElapsed}` },
+		{ kind: "detail", order: 10, priority: 6, text: ` Time: total ${totalElapsed}${current ? ` · current ${currentElapsed}` : ""}` },
 		...(current ? [{ kind: "detail" as const, order: 11, priority: 6, text: ` Current: ${current.text}` }] : []),
 		...snapshot.steps.map((step, index) => ({
 			kind: "step" as const,
@@ -327,6 +384,9 @@ function detailPanelLines(
 			priority: 5,
 			text: ` Artifacts: ${snapshot.artifacts.map((artifact) => artifact.label).join(" · ")}`,
 		}] : []),
+		...(state.history ?? []).slice(0, maxPanelLines).map((item, i) => ({
+			kind: "detail" as const, order: 34 + i / 100, priority: i === 0 ? 3 : 5, text: ` ${pastPhase(item)}`,
+		})),
 		{ kind: "runtime", order: 40, priority: 6, text: ` ${runtimeLine(state.telemetry)}` },
 	];
 	const activity = state.activityMode === "off" ? undefined : detailedActivity(state);
@@ -349,7 +409,8 @@ function detailPanelLines(
 	const hidden = items.filter((item) => !selected.includes(item));
 
 	const lines = [boxBorder("top", width, theme)];
-	lines.push(boxRow(` ${theme.bold("Taskboard")} · ${meta.label} · ${progress} · ${snapshot.title}`, width, theme));
+	const header = [theme.bold("▾ Taskboard"), goalStatus(state) || meta.label, phaseLabel(snapshot), progress, snapshot.title];
+	lines.push(boxRow(` ${header.filter(Boolean).join(" · ")}`, width, theme));
 	let taskSection = false;
 	let runtimeSection = false;
 	for (const item of selected) {
@@ -377,22 +438,46 @@ export function formatTaskboardLines(
 	if (state.viewMode === "off") return [];
 	if (!state.snapshot) return state.activityMode === "full" ? fit(passiveLines(state, theme), width) : [];
 	const budget = Math.min(state.maxPanelLines ?? 15, Math.floor(rows / 2));
-	return (state.viewMode === "full" || state.expanded) && budget >= 8
-		? detailPanelLines(state, width, theme, budget)
-		: fit(compactLines(state, width, theme), width).slice(0, rows < 20 ? 2 : 3);
+	if ((state.viewMode === "full" || state.expanded) && budget >= 4) {
+		return width < 48 || budget < 8 ? smallPanel(state, width, budget, theme) : detailPanelLines(state, width, theme, budget);
+	}
+	return fit(compactLines(state, width, theme), width).slice(0, rows < 20 ? 2 : 3);
 }
 
 export class TaskboardWidget implements Component {
 	private readonly getState: () => TaskboardRenderState;
 	private readonly theme: ProcessTheme;
 
-	constructor(getState: () => TaskboardRenderState, theme: ProcessTheme) {
+	private headingRows = 0;
+	private moreRow = -1;
+	private readonly toggle?: () => void;
+	private readonly inspect?: () => void;
+
+	constructor(getState: () => TaskboardRenderState, theme: ProcessTheme, toggle?: () => void, inspect?: () => void) {
 		this.getState = getState;
 		this.theme = theme;
+		this.toggle = toggle;
+		this.inspect = inspect;
+	}
+
+	// Structural typing keeps the widget loadable in hosts predating the Pi mouse API.
+	handleMouse(event: { type: string; button: string; y: number; clickCount?: number; ctrl?: boolean; alt?: boolean; shift?: boolean }) {
+		if (event.type !== "click" || event.button !== "left" || event.y < 0 || event.ctrl || event.alt || event.shift
+			|| (event.clickCount ?? 1) !== 1) return;
+		if (event.y === this.moreRow && this.inspect) this.inspect();
+		else if (event.y < this.headingRows && this.toggle) this.toggle();
+		else return;
+		return { handled: true, render: true };
 	}
 
 	render(width: number, rows?: number): string[] {
-		return formatTaskboardLines(this.getState(), width, this.theme, rows);
+		const state = this.getState();
+		const lines = formatTaskboardLines(state, width, this.theme, rows);
+		const budget = Math.floor((rows ?? Infinity) / 2);
+		const open = state.expanded || state.viewMode === "full";
+		this.headingRows = !state.snapshot || budget < 4 || !lines.length ? 0 : !open ? lines.length : width < 48 || budget < 8 ? 1 : 2;
+		this.moreRow = open && lines.at(-1)?.trimStart().startsWith("… ") && lines.at(-1)?.includes("/taskboard inspect") ? lines.length - 1 : -1;
+		return lines;
 	}
 
 	invalidate(): void {}
@@ -417,7 +502,7 @@ export function formatTaskboardInspectionLines(
 	now = Date.now(),
 ): string[] {
 	const meta = STATUS_META[snapshot.status];
-	const lines = [`${meta.symbol} ${meta.label} · ${stepProgress(snapshot)} ${snapshot.title}`];
+	const lines = [`${phaseLabel(snapshot)} ${meta.symbol} ${meta.label} · ${stepProgress(snapshot)} ${snapshot.title}`.trimStart()];
 	for (let index = 0; index < snapshot.steps.length; index += 1) {
 		const step = snapshot.steps[index]!;
 		lines.push(`${stepSymbol(step)} ${step.text} · ${inspectionMetrics(telemetry?.steps[index], now)}`);
@@ -454,7 +539,8 @@ export function formatToolResultLines(
 			const artifacts = snapshot.artifacts.length > 0
 				? ` · ${snapshot.artifacts.length} artifact${snapshot.artifacts.length === 1 ? "" : "s"}`
 				: "";
-			return [`Taskboard done ${done}/${snapshot.steps.length} · ${summary}${artifacts}`];
+			const label = snapshot.phase ? `${phaseLabel(snapshot)}完成` : "Taskboard done";
+			return [`${label} ${done}/${snapshot.steps.length} · ${summary}${artifacts}`];
 		}
 		return [`Taskboard · ${stepProgress(snapshot)} · ${currentStep(snapshot)?.text ?? snapshot.title}`];
 	}
@@ -462,7 +548,7 @@ export function formatToolResultLines(
 	const meta = STATUS_META[snapshot.status];
 	const rawTelemetry = (result.details as { telemetry?: unknown }).telemetry;
 	const telemetry = isProcessTelemetry(rawTelemetry, snapshot) ? rawTelemetry : undefined;
-	const lines = [`${meta.symbol} ${meta.label} · ${stepProgress(snapshot)} ${snapshot.title}`];
+	const lines = [`${phaseLabel(snapshot)} ${meta.symbol} ${meta.label} · ${stepProgress(snapshot)} ${snapshot.title}`.trimStart()];
 	for (let index = 0; index < snapshot.steps.length; index += 1) {
 		const step = snapshot.steps[index]!;
 		const metric = telemetry?.steps[index];

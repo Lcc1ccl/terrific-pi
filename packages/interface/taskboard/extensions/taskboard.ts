@@ -5,9 +5,10 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { Container } from "@earendil-works/pi-tui";
 
+import { branchGoal, phaseHistory, restorePhase } from "../lib/goal.ts";
 import { ActivityTracker } from "../lib/activity.ts";
 import { loadTaskboardConfig, loadTaskboardDefault, updateTaskboardConfig } from "../lib/config.ts";
-import { TaskboardWidget, formatTaskboardInspectionLines, renderToolResult } from "../lib/render.ts";
+import { TaskboardWidget, formatTaskboardInspectionLines, goalStatus, renderToolResult } from "../lib/render.ts";
 import { selectMenu } from "../lib/select-menu.ts";
 import {
 	buildContextReminder,
@@ -30,6 +31,7 @@ import {
 	TASKBOARD_STATUS_KEY,
 	TASKBOARD_WIDGET_KEY,
 	ProcessUpdateParams,
+	type BranchGoal,
 	type PersistedTaskboardState,
 	type TaskboardActivityMode,
 	type TaskboardRenderState,
@@ -44,6 +46,7 @@ const PROCESS_UPDATE_SCHEMA_ERROR_PREFIX = "Validation failed for tool \"process
 const PROMPT_GUIDELINES = [
 	"Use process_update for work with at least three meaningful user-visible steps; skip it for simple answers or one-step work.",
 	"Call process_update only when the task starts, a step changes, work blocks, or the task completes; never use it to narrate private reasoning.",
+	"For an active thread goal, process_update tracks one phase. When work continues after a completed phase, publish the next plan. Only the goal tracker can complete the overall goal.",
 	"In process_update, report the current truthful snapshot; batch completion is accepted atomically.",
 	"For process_update, use terminal columns (typically CJK = 2, ASCII = 1). Default/expanded limits: title 20/32, steps[].text 24/40, update 36/60, verification 36/60, blocker 40/72.",
 	"In process_update, use the shortest clear wording. Exceed the default only to preserve a key subject, action, outcome, or qualifier. Never omit failures, blockers, or unverified results to fit.",
@@ -59,10 +62,6 @@ function cloneSnapshot(snapshot: ProcessSnapshot): ProcessSnapshot {
 function snapshotFingerprint(snapshot: ProcessSnapshot): string {
 	const { version, title, status, steps, update, blocker, verification, artifacts, startedAt, updatedAt } = snapshot;
 	return JSON.stringify({ version, title, status, steps, update, blocker, verification, artifacts, startedAt, updatedAt });
-}
-
-function isUnfinished(snapshot: ProcessSnapshot | undefined): snapshot is ProcessSnapshot {
-	return Boolean(snapshot && snapshot.status !== "completed");
 }
 
 function taskboardSummary(state: PersistedTaskboardState): string {
@@ -152,31 +151,40 @@ function partialFromGit(snapshot: ProcessSnapshot, receipt: GitFinalizeReceipt, 
 	};
 }
 
-export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = process.platform) {
+export default function taskboard(pi: ExtensionAPI) {
 	const initialConfig = loadTaskboardConfig(getAgentDir());
 	let state: PersistedTaskboardState = createPersistedState(undefined, "compact");
 	let activityMode: TaskboardActivityMode = initialConfig.activityMode;
 	let maxPanelLines = initialConfig.maxPanelLines;
+	let goal: BranchGoal | undefined;
+	let history: ProcessSnapshot[] = [];
+	const rejected = new Map<string, { reason: string; count: number; first: string }>();
+	let lastRejected: { reason: string; count: number; first: string } | undefined;
+	let phaseReminder = "";
 	let control: RuntimeControlState = { requestStarted: false };
 	const activity = new ActivityTracker();
 	let widgetMounted = false;
 	let requestWidgetRender: (() => void) | undefined;
 	let durationTickTimer: ReturnType<typeof setInterval> | undefined;
-	let panelExpanded = false;
+	let panelExpanded: boolean | undefined;
 	let pendingTelemetry: ProcessTelemetry | undefined;
 	let telemetryDirty = false;
 	let uiFailureNotified = false;
 	let corruptStateNotified = false;
-	let invalidShortcutNotified = false;
+	const expanded = () => panelExpanded ?? state.viewMode === "full";
+	const inspection = () => [goalStatus(renderState()), taskboardInspection(state),
+		...history.map(item => formatTaskboardInspectionLines(item, undefined).join("\n"))].filter(Boolean).join("\n\n");
 
 	const renderState = (): TaskboardRenderState => ({
-		viewMode: state.viewMode,
+		viewMode: state.viewMode === "off" ? "off" : "compact",
+		goal: state.snapshot?.phase ? goal : undefined,
+		history,
 		activityMode,
 		maxPanelLines,
 		...(state.snapshot ? { snapshot: state.snapshot } : {}),
 		...(state.telemetry ? { telemetry: state.telemetry } : {}),
 		activity: activity.getSnapshot(),
-		expanded: panelExpanded,
+		expanded: expanded(),
 		now: Date.now(),
 	});
 
@@ -184,6 +192,7 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 		if (state.viewMode === "off") return false;
 		if (state.snapshot) {
 			return state.snapshot.status !== "completed"
+				|| (state.snapshot.phase !== undefined && goal?.status !== "complete")
 				|| control.requestStarted
 				|| activity.getSnapshot().stage !== "settled";
 		}
@@ -209,18 +218,6 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 		const config = loadTaskboardConfig(getAgentDir());
 		activityMode = config.activityMode;
 		maxPanelLines = config.maxPanelLines;
-	};
-
-	const notifyInvalidShortcut = (ctx: ExtensionContext) => {
-		if (!initialConfig.invalidToggleShortcut || invalidShortcutNotified) return;
-		invalidShortcutNotified = true;
-		const fallback = platform === "darwin"
-			? "shift+alt+o (or ctrl+shift+b on macOS)"
-			: "shift+alt+o";
-		ctx.ui.notify(
-			`Invalid taskboard.toggleShortcut "${initialConfig.invalidToggleShortcut}"; using ${fallback}`,
-			"warning",
-		);
 	};
 
 	const syncDurationTick = () => {
@@ -269,9 +266,30 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 				ctx.ui.setWidget(TASKBOARD_WIDGET_KEY, (tui, theme) => {
 					const render = () => tui.requestRender();
 					requestWidgetRender = render;
-					const widget = new TaskboardWidget(renderState, theme);
+					const widget = new TaskboardWidget(renderState, theme, () => {
+						panelExpanded = !expanded();
+						render();
+					}, () => ctx.ui.notify(inspection(), "info"));
+					let lastLeaf: string | null | undefined;
 					return {
-						render: (width: number) => widget.render(width, tui.terminal?.rows),
+						handleMouse: widget.handleMouse.bind(widget),
+						render: (width: number) => {
+							// Idle slash commands can append goal records without an extension message_end.
+							if (state.snapshot?.phase && ctx.isIdle() && lastLeaf !== ctx.sessionManager.getLeafId()) {
+								lastLeaf = ctx.sessionManager.getLeafId();
+								const next = branchGoal(ctx.sessionManager.getBranch());
+								if (next?.id !== goal?.id || next?.status !== goal?.status) {
+									const owner = control;
+									goal = next;
+									// Never mutate the session or unmount a widget during paint.
+									queueMicrotask(() => {
+										if (owner === control && render === requestWidgetRender) { syncGoal(ctx); refreshWidget(ctx); }
+									});
+								}
+								if (goal?.id !== state.snapshot.phase.goalId) return [];
+							}
+							return widget.render(width, tui.terminal?.rows);
+						},
 						invalidate: () => widget.invalidate(),
 						dispose: () => {
 							if (requestWidgetRender === render) requestWidgetRender = undefined;
@@ -292,6 +310,10 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 	const appendState = (next: PersistedTaskboardState) => {
 		pi.appendEntry<PersistedTaskboardState>(TASKBOARD_ENTRY_TYPE, next);
 		state = next;
+		if (!next.snapshot) {
+			history = [];
+			phaseReminder = "";
+		}
 		telemetryDirty = false;
 	};
 
@@ -311,16 +333,54 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 		}
 	};
 
+	const syncGoal = (ctx: ExtensionContext) => {
+		const next = branchGoal(ctx.sessionManager.getBranch());
+		const snapshot = state.snapshot;
+		if (snapshot && (snapshot.phase ? snapshot.phase.goalId !== next?.id : next?.status === "active" && goal?.id !== next.id)) {
+			const empty = createTombstone(state.viewMode);
+			if (!appendSystemState(empty, ctx)) state = empty;
+			control.pendingContextReminder = undefined;
+			pendingTelemetry = undefined;
+			if (!next && ctx.hasUI) ctx.ui.notify("目标已清除", "info");
+		} else if (snapshot?.phase && next?.status !== "active" && snapshot.status === "running") {
+			const now = Date.now();
+			const paused = settleSnapshot(snapshot, now);
+			const frozen = createPersistedState(paused, state.viewMode, syncProcessTelemetry(snapshot, state.telemetry, paused, now));
+			if (!appendSystemState(frozen, ctx)) state = frozen;
+		}
+		goal = next;
+		if (goal?.status !== "active") phaseReminder = "";
+	};
+
+	const remind = () => {
+		const snapshot = state.snapshot;
+		if (!snapshot) return;
+		if (snapshot.status !== "completed") control.pendingContextReminder = cloneSnapshot(snapshot);
+		else if (snapshot.phase && goal?.status === "active") {
+			phaseReminder = `Phase ${snapshot.phase.index} completed. Goal still active. Publish a new process_update plan when starting the next phase.`;
+		}
+	};
+
 	const restore = (ctx: ExtensionContext) => {
 		const agentDir = getAgentDir();
 		reloadFileConfig();
-		const restored = restoreProcessState(ctx.sessionManager.getBranch(), loadTaskboardDefault(agentDir));
+		const entries = ctx.sessionManager.getBranch();
+		const restored = restoreProcessState(entries, loadTaskboardDefault(agentDir));
 		state = restored.state;
+		phaseReminder = "";
+		rejected.clear();
+		lastRejected = undefined;
+		goal = branchGoal(entries);
+		const legacy = state.snapshot && !state.snapshot.phase;
+		if (state.snapshot) restorePhase(entries, state.snapshot, goal);
+		if (legacy && state.snapshot?.phase) restored.migrated = true;
+		history = phaseHistory(entries, state.snapshot?.phase);
+		syncGoal(ctx);
 		control = { requestStarted: false };
 		activity.reset();
 		pendingTelemetry = undefined;
 		telemetryDirty = false;
-		panelExpanded = false;
+		panelExpanded = undefined;
 		uiFailureNotified = false;
 		if (!restored.corrupted && restored.migrated && state.snapshot?.status !== "running") {
 			appendSystemState(state, ctx);
@@ -348,7 +408,6 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 			}
 		}
 		refreshWidget(ctx);
-		notifyInvalidShortcut(ctx);
 	};
 
 	const isProcessUpdateValidationFailure = (
@@ -369,9 +428,17 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 		renderShell: "self",
 
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+			syncGoal(ctx);
 			const now = Date.now();
-			const snapshot = normalizeProcessUpdate(params, state.snapshot, now);
-			if (semanticProcessEqual(state.snapshot, snapshot)) {
+			const active = goal?.status === "active" ? goal : undefined;
+			const prior = state.snapshot;
+			const advance = !!active && prior?.phase?.goalId === active.id && prior.status === "completed";
+			const separate = active && !prior?.phase && prior?.status === "completed";
+			const previous = advance || separate ? undefined : prior;
+			const snapshot = normalizeProcessUpdate(params, previous, now);
+			if (active) snapshot.phase = { goalId: active.id, index: (prior?.phase?.index ?? 1) + Number(advance) };
+			else if (prior?.phase) snapshot.phase = prior.phase;
+			if (!separate && semanticProcessEqual(state.snapshot, snapshot)) {
 				return {
 					content: [{ type: "text", text: "Taskboard unchanged" }],
 					details: {
@@ -381,19 +448,22 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 				};
 			}
 			const telemetry = syncProcessTelemetry(
-				state.snapshot,
-				state.telemetry ?? (state.snapshot ? undefined : pendingTelemetry),
+				previous,
+				previous ? state.telemetry : pendingTelemetry,
 				snapshot,
 				now,
 			);
 			const next = createPersistedState(snapshot, state.viewMode, telemetry);
 			appendState(next);
+			if (advance && prior) history.unshift(prior);
+			phaseReminder = "";
+			control.pendingContextReminder = undefined;
 			pendingTelemetry = undefined;
 			control.requestStarted = true;
 			refreshWidget(ctx);
 			const done = snapshot.steps.filter((step) => step.status === "done").length;
 			return {
-				content: [{ type: "text", text: `Taskboard state updated: ${done}/${snapshot.steps.length} ${snapshot.status}` }],
+				content: [{ type: "text", text: `Taskboard state updated: ${done}/${snapshot.steps.length} ${snapshot.status}${active && snapshot.status === "completed" ? " (phase only, goal still active)" : ""}` }],
 				details: { ...snapshot, telemetry },
 			};
 		},
@@ -403,7 +473,19 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 		},
 
 		renderResult(result, { expanded }, theme, context) {
-			if (context.isError && isProcessUpdateValidationFailure(result)) return new Container();
+			if (!expanded && context.isError && isProcessUpdateValidationFailure(result)) {
+				const text = result.content.find(item => item.type === "text")?.text ?? "";
+				const reason = text.replace(PROCESS_UPDATE_SCHEMA_ERROR_PREFIX, "").replace(/^Taskboard validation:/, "").trim().split("\n")[0];
+				return {
+					render(width: number) {
+						const group = rejected.get(context.toolCallId);
+						if (group && group.first !== context.toolCallId) return [];
+						const repeats = group && group.count > 1 ? ` ×${group.count}` : "";
+						return renderToolResult({ content: [{ type: "text", text: `! 更新被拒${repeats} · ${reason}` }] }, false, true, theme).render(width);
+					},
+					invalidate() {},
+				};
+			}
 			const rendered = renderToolResult(result, expanded, context.isError, theme);
 			if (expanded || context.isError) return rendered;
 			return {
@@ -421,6 +503,7 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 				: createPersistedState(undefined, mode);
 		try {
 			appendState(next);
+			panelExpanded = undefined;
 			refreshWidget(ctx);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
@@ -513,6 +596,7 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 		},
 		handler: async (args: string, ctx: ExtensionContext) => {
 			reloadFileConfig();
+			if (state.snapshot?.phase) { syncGoal(ctx); refreshWidget(ctx); }
 			const parts = args.trim().toLowerCase().split(/\s+/).filter(Boolean);
 			const action = parts[0];
 			const usage = "Usage: /taskboard [compact|full|off|inspect|clear|default <compact|full|off>]";
@@ -536,9 +620,8 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 				return;
 			}
 			if (action === "inspect") {
-				const inspection = taskboardInspection(state);
-				if (ctx.mode === "print") console.log(inspection);
-				else ctx.ui.notify(inspection, "info");
+				if (ctx.mode === "print") console.log(inspection());
+				else ctx.ui.notify(inspection(), "info");
 				return;
 			}
 			if (action === "clear") {
@@ -553,44 +636,40 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 		},
 	};
 	pi.registerCommand("taskboard", taskboardCommand);
-	if (initialConfig.toggleShortcut) {
-		const shortcuts = [
-			initialConfig.toggleShortcut,
-			...(platform === "darwin" && initialConfig.toggleShortcut === "shift+alt+o"
-				? ["ctrl+shift+b" as const]
-				: []),
-		];
-		for (const shortcut of shortcuts) {
-			pi.registerShortcut(shortcut, {
-				description: shortcut === "ctrl+shift+b"
-					? "Toggle Taskboard live panel (macOS)"
-					: "Toggle Taskboard live panel",
-				handler: (ctx) => {
-					panelExpanded = !panelExpanded;
-					refreshWidget(ctx);
-				},
+
+	pi.on("session_start", async (event, ctx) => {
+		restore(ctx);
+		if (event.reason === "reload" && state.snapshot?.phase) {
+			// pi-goal may load after this extension and pause without emitting an event.
+			const owner = control;
+			setImmediate(() => {
+				if (control === owner) { syncGoal(ctx); refreshWidget(ctx); }
 			});
 		}
-	}
-
-	pi.on("session_start", async (_event, ctx) => restore(ctx));
+	});
 
 	pi.on("session_tree", async (_event, ctx) => restore(ctx));
 
 	pi.on("before_agent_start", async (_event, ctx) => {
 		reloadFileConfig();
+		lastRejected = undefined;
 		control.requestStarted = true;
 		control.pendingStopReason = undefined;
 		pendingTelemetry = undefined;
-		if (isUnfinished(state.snapshot)) control.pendingContextReminder = cloneSnapshot(state.snapshot);
-		if (state.snapshot) appendSystemState(createTombstone(state.viewMode), ctx);
+		syncGoal(ctx);
+		remind();
+		if (state.snapshot && !(goal?.status === "active" && state.snapshot.phase?.goalId === goal.id)) {
+			appendSystemState(createTombstone(state.viewMode), ctx);
+		}
 		activity.beginRequest();
 		refreshWidget(ctx);
 	});
 
 	pi.on("context", async (event) => {
 		const snapshot = control.pendingContextReminder;
-		if (!snapshot) return;
+		if (!snapshot && !phaseReminder) return;
+		const content = snapshot ? buildContextReminder(snapshot) : phaseReminder;
+		phaseReminder = "";
 		control.pendingContextReminder = undefined;
 		return {
 			messages: [
@@ -598,7 +677,7 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 				{
 					role: "custom" as const,
 					customType: TASKBOARD_CONTEXT_TYPE,
-					content: buildContextReminder(snapshot),
+					content,
 					display: false,
 					timestamp: Date.now(),
 				},
@@ -606,9 +685,7 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 		};
 	});
 
-	pi.on("session_compact", async () => {
-		if (isUnfinished(state.snapshot)) control.pendingContextReminder = cloneSnapshot(state.snapshot);
-	});
+	pi.on("session_compact", async () => remind());
 
 	pi.on("agent_start", async () => {
 		control.pendingStopReason = undefined;
@@ -620,8 +697,14 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 	});
 
 	pi.on("message_end", async (event, ctx) => {
+		if (event.message.role === "custom" && event.message.customType === "pi-goal-event") {
+			syncGoal(ctx);
+			if (goal?.status === "active") remind();
+			refreshWidget(ctx);
+			return;
+		}
 		if (event.message.role !== "assistant") return;
-		if (!state.snapshot) {
+		if (!state.snapshot || (state.snapshot.phase && state.snapshot.status === "completed")) {
 			if (control.requestStarted) {
 				pendingTelemetry = recordAssistantUsage(pendingTelemetry, undefined, event.message);
 			}
@@ -674,6 +757,14 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 	});
 
 	pi.on("tool_execution_end", async (event, ctx) => {
+		if (event.toolName === "process_update") {
+			const reason = event.isError && event.result?.content?.find((item: { type: string }) => item.type === "text")?.text;
+			if (typeof reason === "string" && (isProcessUpdateErrorMessage(reason) || reason.startsWith(PROCESS_UPDATE_SCHEMA_ERROR_PREFIX))) {
+				if (lastRejected?.reason !== reason) lastRejected = { reason, count: 0, first: event.toolCallId };
+				lastRejected.count++;
+				rejected.set(event.toolCallId, lastRejected);
+			} else lastRejected = undefined;
+		}
 		activity.endTool(event.toolCallId, event.toolName, event.isError);
 		refreshWidget(ctx);
 	});
@@ -741,7 +832,7 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 		}
 		widgetMounted = false;
 		requestWidgetRender = undefined;
-		panelExpanded = false;
+		panelExpanded = undefined;
 		stopDurationTick();
 		activity.reset();
 		pendingTelemetry = undefined;

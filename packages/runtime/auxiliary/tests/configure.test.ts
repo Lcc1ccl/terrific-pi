@@ -123,7 +123,7 @@ describe("auxiliary configurator", () => {
 		assert.deepEqual(saved.docsflow, { vaultEnabled: false });
 	});
 
-	test("toggles per-call and settled-turn usage reports from the main menu", async () => {
+	test("toggles consolidated usage reports from the main menu", async () => {
 		const agentDir = mkdtempSync(join(tmpdir(), "aux-configure-usage-reports-"));
 		writeFileSync(join(agentDir, "terrific.json"), JSON.stringify({ auxiliary: {} }), "utf8");
 		const ui = new ScriptedUi(["Usage reports", "On", "Done"]);
@@ -134,7 +134,7 @@ describe("auxiliary configurator", () => {
 		const main = ui.dialogs.find((item) => item.title.startsWith("Auxiliary Models"));
 		const usageItem = main?.options.find((option) => option.startsWith("Usage reports"));
 		assert.ok(usageItem);
-		assert.match(main?.descriptions[usageItem] ?? "", /each auxiliary call.*settled main turn.*scoped command/i);
+		assert.match(main?.descriptions[usageItem] ?? "", /single background result.*combined usage report.*turn or command/i);
 	});
 
 	test("keeps exactly six public routes without a vision replacement", async () => {

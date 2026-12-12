@@ -5,7 +5,7 @@ Structured task milestones and task-scoped HUD for [pi](https://pi.dev).
 Taskboard keeps multi-step work inspectable while `presentation` owns collapsed tool history:
 
 - a compact editor-above HUD for the goal, task progress, current-step time, and blocker
-- a live task panel toggled independently with a configurable shortcut (`Ctrl+Shift+B` and `Shift+Alt+O` on macOS; `Shift+Alt+O` elsewhere)
+- a live task panel toggled by clicking the folded widget or its expanded heading in fullscreen Pi
 - a one-shot, read-only `/taskboard inspect` summary
 - expandable `process_update` history without repeating the snapshot currently visible in the HUD
 
@@ -40,15 +40,15 @@ Snapshots support:
 - semantic no-op detection that returns `Taskboard unchanged` without writing an entry or resetting telemetry
 - extension-owned step timing plus model, token, cache, and cost telemetry without adding model-facing fields
 
-Tool calls execute sequentially. Identity reconciliation, state transitions, and snapshot semantics are fully validated before session or in-memory state changes. Batch progress is accepted as one final snapshot, so an append failure or invalid transition leaves memory, timers, session state, and the Widget unchanged. Repeating an identical normalized snapshot does not append a custom entry or refresh telemetry. The call itself is hidden, and validation errors remain available to the model while rendering silently in the TUI. While the HUD owns the current snapshot, its successful collapsed result is suppressed; it reappears after a newer milestone replaces it, or after the completed HUD settles away. Expanded successful details are never suppressed. The configured Taskboard shortcut toggles only the live panel; Pi's `app.tools.expand` binding remains independent.
+Tool calls execute sequentially. Identity reconciliation, state transitions, and snapshot semantics are fully validated before session or in-memory state changes. Batch progress is accepted as one final snapshot, so an append failure or invalid transition leaves memory, timers, session state, and the Widget unchanged. Repeating an identical normalized snapshot does not append a custom entry or refresh telemetry. The call itself is hidden. A rejected update shows the reason and retains the last valid plan. Expand the tool result to inspect the error. While the HUD owns the current snapshot, its successful collapsed result is suppressed; it reappears after a newer milestone replaces it, or after the completed HUD settles away. Expanded successful details are never suppressed. Pi's `app.tools.expand` binding remains independent.
 
 ## HUD
 
-The Widget key is `terrific-pi:taskboard` and uses Pi theme tokens. Its compact first line keeps the goal, labeled current-step position, current task, and current-step active time together. A blocked question or waiting reason takes the second row ahead of recent tool activity, including below 72 columns.
+The Widget key is `terrific-pi:taskboard`. In compact mode the current action has its own line below 80 columns or whenever the full summary would clip. Below 48 columns timing and background activity give way to the task. Blockers and waiting reasons take priority.
 
 `taskboard.activityMode` controls runtime activity independently from task state. `taskboard.maxPanelLines` sets the full-panel budget from 8 through 20 (default `15`). Over-budget panels preserve the title/progress, current or failed steps, blocker, verification, and latest update before ordinary pending/done steps or runtime details; hidden rows receive a classified summary.
 
-`taskboard.toggleShortcut` accepts a Pi `KeyId` (default `shift+alt+o`) or `off`. On macOS, the default additionally registers `ctrl+shift+b`, avoiding terminals that translate Option combinations into text; Pi configuration still spells the physical Option modifier as `alt`. Custom bindings are not rewritten. Invalid values fall back to the default and warn once. Run `/reload` after changing this value so Pi tears down the previous extension shortcut and registers the new one.
+Click ▸ to expand and ▾ to collapse without changing the saved mode. Pi regular mode and terminals without mouse forwarding can use `/taskboard`, `/taskboard full`, `/taskboard compact` and `/taskboard inspect`. No task shortcut is registered. Existing `toggleShortcut` values are ignored.
 
 Existing `processView` config is read only when `taskboard` is absent; the next `/taskboard default <mode>` migrates it atomically:
 
@@ -67,7 +67,7 @@ When the Taskboard live panel is expanded, compact mode switches to a detailed v
 
 LLM turn wall-clock (current turn / session) stays in statusline `duration`; Taskboard only shows task/step active time and usage totals.
 
-The panel uses at most half the terminal height, up to `taskboard.maxPanelLines`. Below 16 rows even `/taskboard full` temporarily falls back to compact mode. Step time pauses while Waiting, Blocked, or Interrupted and resumes if the same stable step becomes active again.
+The panel uses at most half the terminal height, up to `taskboard.maxPanelLines`. Below 48 columns or 16 rows the expanded list drops its border. Below 8 rows the compact fallback applies. Step time pauses while Waiting, Blocked, or Interrupted and resumes if the same stable step becomes active again.
 
 When activity is visible, only `read`, `edit`, `write`, `grep`, `find`, and `ls` may show a sanitized path. Paths outside the workspace show only their basename. `bash` never shows its command, and unknown tools never serialize arguments or results.
 
@@ -75,15 +75,15 @@ When activity is visible, only `read`, `edit`, `write`, `grep`, `find`, and `ls`
 
 ```text
 /taskboard              TUI manager: summary, view mode, global default, live-panel expansion, confirmed clear
-/taskboard compact      compact by default; Ctrl+Shift+B (macOS) or Shift+Alt+O toggles the live panel
-/taskboard full         pin the live task/runtime panel open
+/taskboard compact      compact by default, click to expand
+/taskboard full         expand by default, click the heading to collapse
 /taskboard off          hide the HUD while retaining state and receipts
 /taskboard inspect      print every step, fact field, artifact label, and telemetry once without changing state
 /taskboard clear        TUI confirmation, then write a tombstone and clear the current task
 /taskboard default <mode>  save compact|full|off for new session branches
 ```
 
-Outside TUI mode, bare `/taskboard` reports the current summary and `/taskboard clear` refuses without TUI confirmation. `/taskboard inspect` emits the same plain-text detail in TUI, RPC, and print modes without changing the saved view mode or appending task state. View mode is stored per session branch. `taskboard.defaultViewMode` in `~/.pi/agent/terrific.json` supplies the initial mode only when a branch has no saved Taskboard state; `/taskboard default <mode>` writes that global default. `taskboard.toggleShortcut` controls the live-panel shortcut. Pi's default `Ctrl+O` remains bound to `app.tools.expand` and does not affect the Taskboard live panel.
+Outside TUI mode, bare `/taskboard` reports the current summary and `/taskboard clear` refuses without TUI confirmation. `/taskboard inspect` emits the same plain-text detail in TUI, RPC, and print modes without changing the saved view mode or appending task state. View mode is stored per session branch. `taskboard.defaultViewMode` in `~/.pi/agent/terrific.json` supplies the initial mode only when a branch has no saved Taskboard state; `/taskboard default <mode>` writes that global default. Pi's default `Ctrl+O` remains bound to `app.tools.expand` and does not affect the Taskboard live panel.
 
 ## Compatibility Window
 
@@ -97,15 +97,17 @@ Use `/taskboard` and the `taskboard` config/status keys for all new integrations
 
 ## Lifecycle
 
+With a matching active `pi-goal` v1 branch record, each plan covers one phase. Completion seals only that phase. The next distinct valid plan starts a new phase with fresh timing and IDs. Repeated updates and continuation events do not advance it. History comes from the current branch and is available through `/taskboard inspect`. Only pi-goal changes the overall goal status. A paused or budget-limited goal stops the timer without claiming pending work succeeded.
+
 - Legacy snapshots without internal step IDs are migrated and written back once on restore; IDs remain absent from model parameters, HUD text, and context reminders.
-- A new user request writes a tombstone before starting, so old Waiting or Blocked state cannot reappear if the new request never calls `process_update`.
+- A new ordinary request outside an active goal writes a tombstone before starting, so old Waiting or Blocked state cannot reappear if the new request never calls `process_update`.
 - Unfinished state from the previous request or a compaction is injected into the next provider context once, as a bounded hidden `process-view-context` message.
 - The reminder contains only title, status, steps, and blocker. It is not written to the session and may not appear as a separate item in `/context` accounting.
 - A running snapshot becomes Waiting after `agent_settled`, shutdown/reload, or recovery of a stale running entry. The only automatic completion path is a validated `git_finalize` receipt for an eligible final process step; a partial requested push marks that step failed and keeps the task Waiting.
 - Active-step timing pauses in Waiting, Blocked, or Interrupted state, so offline time is not counted; a one-second UI tick runs only while a timed Widget is visible.
 - Finalized assistant messages add their real provider/model usage to extension-owned task telemetry; telemetry never relies on model-authored values.
 - `aborted` or `error` becomes Interrupted only if still final at `agent_settled`. Automatic retry clears the pending interruption.
-- Completed HUD state hides at settled; its conversation receipt remains.
+- Completed HUD state hides at settled except during an unfinished linked goal.
 
 Tree navigation and resume reconstruct only the selected branch. Active tool telemetry is always reset because prior-process tools cannot still be running.
 

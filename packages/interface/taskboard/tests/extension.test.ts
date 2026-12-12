@@ -199,7 +199,7 @@ function createHarness(options: HarnessOptions = {}) {
 		hasUI: mode === "tui" || mode === "rpc",
 		cwd: "/workspace/project",
 		ui,
-		sessionManager: { getBranch: () => entries },
+		sessionManager: { getBranch: () => entries, getLeafId: () => String(entries.length) },
 		isIdle: () => true,
 	};
 	const pi = {
@@ -222,7 +222,7 @@ function createHarness(options: HarnessOptions = {}) {
 			entries.push({ type: "custom", customType, data });
 		},
 	};
-	taskboard(pi as never, options.platform ?? "linux");
+	taskboard(pi as never);
 
 	return {
 		ctx,
@@ -283,36 +283,32 @@ describe("taskboard registration and tool", () => {
 		assert.deepEqual(harness.command.getArgumentCompletions("default ").map((item: { value: string }) => item.value), [
 			"default compact", "default full", "default off",
 		]);
-		assert.deepEqual(harness.shortcuts.map(({ shortcut }) => shortcut), ["shift+alt+o"]);
-		assert.match(harness.shortcuts[0]?.options.description ?? "", /Taskboard/i);
+		assert.deepEqual(harness.shortcuts, []);
 	});
 
-	it("adds a Ctrl+Shift+B macOS alias without removing Shift+Alt+O", async () => {
+	it("only primary clicks toggle the live panel, even with a full default", async () => {
 		const harness = createHarness({ platform: "darwin" });
-		assert.deepEqual(harness.shortcuts.map(({ shortcut }) => shortcut), ["shift+alt+o", "ctrl+shift+b"]);
+		assert.deepEqual(harness.shortcuts, []);
 		await execute(harness);
-
-		const alias = harness.shortcuts.find(({ shortcut }) => shortcut === "ctrl+shift+b");
-		await alias!.options.handler(harness.ctx);
-		assert.match(harness.currentWidget.render(110).join("\n"), /Taskboard.*Tasks.*Runtime/s);
+		const click = { type: "click", button: "left", y: 0 };
+		const widget = harness.currentWidget;
+		const view = () => widget.render(110).join("\n");
+		assert.match(view(), /▸/);
+		for (const patch of [{type:"drag"}, {type:"press"}, {type:"wheel"}, {button:"right"}, {ctrl:true}, {clickCount:2}, {y:10}]) {
+			assert.equal(widget.handleMouse({ ...click, ...patch }), undefined);
+		}
+		assert.deepEqual(widget.handleMouse({ ...click, y: 1 }), { handled: true, render: true });
+		assert.match(view(), /▾.*Tasks.*Runtime/s);
+		assert.equal(widget.handleMouse({ ...click, y: 3 }), undefined);
+		assert.equal(harness.ctx.ui.getToolsExpanded(), false);
+		assert.equal(harness.entries.length, 1);
+		await harness.command.handler("full", harness.ctx);
+		assert.match(view(), /▾/);
+		widget.handleMouse(click);
+		assert.match(view(), /▸/);
 	});
 
-	it("toggles only the Taskboard live panel with Shift+Alt+O", async () => {
-		const harness = createHarness();
-		await execute(harness);
-		assert.equal(harness.ctx.ui.getToolsExpanded(), false);
-		assert.doesNotMatch(harness.currentWidget.render(110).join("\n"), /Tasks|Runtime/);
-
-		await harness.shortcuts[0]!.options.handler(harness.ctx);
-		assert.equal(harness.ctx.ui.getToolsExpanded(), false);
-		assert.match(harness.currentWidget.render(110).join("\n"), /Taskboard.*Tasks.*Runtime/s);
-
-		await harness.shortcuts[0]!.options.handler(harness.ctx);
-		assert.equal(harness.ctx.ui.getToolsExpanded(), false);
-		assert.doesNotMatch(harness.currentWidget.render(110).join("\n"), /Tasks|Runtime/);
-	});
-
-	it("reloads configured shortcuts, supports off, and warns once for invalid KeyIds", async () => {
+	it("ignores legacy shortcut configuration", async () => {
 		const agentDir = mkdtempSync(join(tmpdir(), "taskboard-shortcut-config-"));
 		const path = join(agentDir, "terrific.json");
 		const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -320,22 +316,13 @@ describe("taskboard registration and tool", () => {
 		try {
 			writeFileSync(path, JSON.stringify({ taskboard: { toggleShortcut: "ctrl+shift+p" } }));
 			const first = createHarness({ platform: "darwin" });
-			assert.deepEqual(first.shortcuts.map((shortcut) => shortcut.shortcut), ["ctrl+shift+p"]);
-
-			writeFileSync(path, JSON.stringify({ taskboard: { toggleShortcut: "alt+f12" } }));
-			const reloaded = createHarness();
-			assert.deepEqual(reloaded.shortcuts.map((shortcut) => shortcut.shortcut), ["alt+f12"]);
-			assert.equal(reloaded.shortcuts.some((shortcut) => shortcut.shortcut === "ctrl+shift+p"), false);
-
-			writeFileSync(path, JSON.stringify({ taskboard: { toggleShortcut: "off" } }));
-			assert.deepEqual(createHarness({ platform: "darwin" }).shortcuts, []);
-
+			assert.deepEqual(first.shortcuts, []);
 			writeFileSync(path, JSON.stringify({ taskboard: { toggleShortcut: "ctrl+ctrl+x" } }));
 			const invalid = createHarness();
-			assert.deepEqual(invalid.shortcuts.map((shortcut) => shortcut.shortcut), ["shift+alt+o"]);
+			assert.deepEqual(invalid.shortcuts, []);
 			await invalid.emit("session_start", { reason: "startup" });
 			await invalid.emit("before_agent_start", { prompt: "start" });
-			assert.equal(invalid.notifications.filter((item) => /invalid.*toggleShortcut/i.test(item.message)).length, 1);
+			assert.deepEqual(invalid.notifications, []);
 		} finally {
 			if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 			else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
@@ -656,7 +643,7 @@ describe("taskboard registration and tool", () => {
 				},
 			},
 		).render(120);
-		assert.deepEqual(semanticError, []);
+		assert.match(semanticError.join(""), /exactly one active step/);
 
 		const schemaError = harness.tool.renderResult(
 			{ content: [{ type: "text", text: "Validation failed for tool \"process_update\":\n  - title: Expected string" }] },
@@ -664,7 +651,7 @@ describe("taskboard registration and tool", () => {
 			theme,
 			{ isError: true, args: {} },
 		).render(120);
-		assert.deepEqual(schemaError, []);
+		assert.match(schemaError.join(""), /title: Expected string/);
 
 		const invalidArgsInternalError = harness.tool.renderResult(
 			{ content: [{ type: "text", text: "session write failed" }] },
@@ -681,6 +668,122 @@ describe("taskboard registration and tool", () => {
 			{ isError: true, args: runningInput() },
 		).render(120);
 		assert.deepEqual(internalError.map((line: string) => line.trimEnd()), ["session write failed"]);
+	});
+});
+
+describe("Goal phases", () => {
+	const goal = (status = "active", id = "g1") => ({ type: "custom", customType: "pi-goal", data: { goal: { version: 1, id, status } } });
+	const resume = { role: "custom", customType: "pi-goal-event", details: { kind: "continuation" } };
+
+	it("accepts 22 of 23 follow-up updates, keeps the blocker and rejects the double-active step", async () => {
+		const h = createHarness({ branch: [goal()] });
+		await h.emit("session_start");
+		const done = completedInput();
+		done.steps.push({ text: "Review", status: "done" }, { text: "Audit", status: "done" });
+		const first = await execute(h, done);
+		assert.match(h.currentWidget.render(40).join("\n"), /目标继续/);
+		assert.doesNotMatch(h.tool.renderResult(first, { expanded: false }, theme, { isError: false }).render(80).join(""), /Taskboard done/);
+		await h.emit("message_end", { message: resume });
+		await h.emit("session_compact");
+		assert.match((await h.emit("context", { messages: [] })).messages[0].content, /phase 1/i);
+		await h.emit("before_agent_start", { messageType: "custom", message: resume });
+		await execute(h, done);
+		assert.equal(h.entries.length, 2);
+		h.setFailAppend(true);
+		await assert.rejects(execute(h), /write failed/);
+		assert.equal(latestSnapshot(h.entries)?.status, "completed");
+		h.setFailAppend(false);
+		let accepted = 0;
+		for (let i = 0; i < 23; i++) {
+			const update = { ...runningInput(), title: `Attachments ${i}` };
+			if (i === 20) {
+				update.steps[2]!.status = "active";
+				await assert.rejects(execute(h, update), /exactly one/);
+				continue;
+			}
+			if (i === 12) {
+				await execute(h, { ...update, status: "blocked", blocker: "确认附件大小" });
+				assert.match(h.currentWidget.render(32).join(""), /确认附件大小/);
+			} else await execute(h, update);
+			accepted++;
+		}
+		assert.equal(accepted, 22);
+		const next = latestSnapshot(h.entries)!;
+		assert.notEqual(next.steps[0]!.id, first.details.steps[0].id);
+		assert.match(h.currentWidget.render(32).join(""), /第 2 阶段/);
+		const restored = createHarness({ branch: h.entries });
+		await restored.emit("session_start");
+		await restored.command.handler("inspect", restored.ctx);
+		assert.match(restored.notifications.at(-1)!.message, /第 1 阶段[\s\S]*All checks passed/);
+		await restored.emit("before_agent_start", { messageType: "custom", message: resume });
+		await execute(restored);
+		assert.equal(latestSnapshot(restored.entries)?.steps[0]?.id, next.steps[0]?.id);
+	});
+
+	it("does not reuse an unrelated terminal plan and lets git finalize only a goal phase", async () => {
+		const h = createHarness();
+		await execute(h, completedInput());
+		h.entries.push(goal());
+		await h.emit("message_end", { message: resume });
+		await execute(h, finalStepInput());
+		await h.emit("tool_result", { toolName: "git_finalize", isError: false, details: {
+			kind: "git_finalize", version: 1, commit: "abcd123", requestedPush: false, status: "committed", operationSatisfied: true,
+		} });
+		assert.equal(latestSnapshot(h.entries)?.status, "completed");
+		assert.match(h.currentWidget.render(40).join(""), /目标继续/);
+		await execute(h);
+		assert.equal(latestSnapshot(h.entries)?.phase?.index, 2);
+	});
+
+	it("groups repeated live rejections without suppressing expanded errors", async () => {
+		const h = createHarness();
+		const result = { content: [{ type: "text", text: "Taskboard validation: Running requires exactly one active step" }] };
+		const render = (toolCallId: string, expanded = false) => h.tool.renderResult(result, { expanded }, theme, { isError: true, toolCallId }).render(100).join("");
+		for (const toolCallId of ["first", "second"]) {
+			await h.emit("tool_execution_end", { toolName: "process_update", toolCallId, result, isError: true });
+		}
+		assert.match(render("first"), /×2.*exactly one/);
+		assert.equal(render("second"), "");
+		assert.match(render("second", true), /exactly one/);
+	});
+
+	it("reflects idle pause and clear on the next frame without an extension message event", async () => {
+		const h = createHarness({ branch: [goal()] });
+		await h.emit("session_start");
+		await execute(h, completedInput());
+		await h.emit("agent_settled");
+		assert.match(h.currentWidget.render(32).join(""), /目标继续/);
+		h.entries.push(goal("paused"));
+		assert.match(h.currentWidget.render(32).join(""), /目标已暂停/);
+		await h.command.handler("inspect", h.ctx);
+		assert.match(h.notifications.at(-1)!.message, /目标已暂停/);
+		h.entries.push({ type: "custom", customType: "pi-goal", data: { goal: null } });
+		assert.deepEqual(h.currentWidget.render(32), []);
+		await Promise.resolve();
+		assert.equal(h.currentWidget, undefined);
+		assert.equal(h.statusCalls.at(-1)?.value, undefined);
+	});
+
+	it("isolates replacement, pause, clear and completion without forging step success", async () => {
+		const h = createHarness({ branch: [goal()] });
+		await h.emit("session_start");
+		await execute(h);
+		for (const [status, label] of [["paused", "目标已暂停"], ["budget_limited", "预算用尽"], ["complete", "目标已完成"]] as const) {
+			h.entries.push(goal(status));
+			await h.emit("message_end", { message: resume });
+			assert.equal(latestSnapshot(h.entries)?.status, "waiting");
+			assert.equal(latestSnapshot(h.entries)?.steps[2].status, "pending");
+			assert.match(h.currentWidget.render(40).join(""), new RegExp(label));
+		}
+		h.entries.push(goal("active", "g2"));
+		await h.emit("message_end", { message: resume });
+		await execute(h, completedInput());
+		assert.match(h.currentWidget.render(40).join(""), /第 1 阶段/);
+		h.entries.push({ type: "custom", customType: "pi-goal", data: { goal: null } });
+		await h.emit("message_end", { message: resume });
+		assert.equal(latestSnapshot(h.entries), undefined);
+		await execute(h, completedInput());
+		await assert.rejects(execute(h), /terminal/);
 	});
 });
 
@@ -964,10 +1067,10 @@ describe("presentation activity integration", () => {
 
 			await execute(harness);
 			await harness.emit("tool_execution_start", { toolCallId: "read-1", toolName: "read", args: { path: "src/a.ts" } });
-			const widget = harness.currentWidget as { render(width: number): string[] } | undefined;
+			const widget = harness.currentWidget as { render(width: number): string[]; handleMouse(event: object): unknown } | undefined;
 			assert.ok(widget);
 			assert.doesNotMatch(widget.render(100).join("\n"), /read src\/a\.ts/);
-			await harness.shortcuts[0]!.options.handler(harness.ctx);
+			widget.handleMouse({ type: "click", button: "left", y: 0 });
 			assert.equal(harness.ctx.ui.getToolsExpanded(), false);
 			assert.match(widget.render(100).join("\n"), /Active: read src\/a\.ts/);
 		} finally {
@@ -1123,7 +1226,7 @@ describe("commands and passive telemetry", () => {
 
 		harness.setToolsExpanded(true);
 		assert.doesNotMatch(harness.currentWidget.render(110).join("\n"), /Tasks|Runtime/);
-		await harness.shortcuts[0]!.options.handler(harness.ctx);
+		harness.currentWidget.handleMouse({ type: "click", button: "left", y: 0 });
 		assert.equal(harness.ctx.ui.getToolsExpanded(), true);
 		assert.match(harness.currentWidget.render(110).join("\n"), /Taskboard.*Tasks.*Runtime/s);
 

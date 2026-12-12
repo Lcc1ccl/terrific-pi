@@ -8,8 +8,7 @@
   "taskboard": {
     "defaultViewMode": "compact",
     "activityMode": "full",
-    "maxPanelLines": 15,
-    "toggleShortcut": "shift+alt+o"
+    "maxPanelLines": 15
   },
   "appearance": {
     "enabled": true,

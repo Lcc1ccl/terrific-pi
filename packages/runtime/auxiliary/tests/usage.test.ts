@@ -5,6 +5,8 @@ import {
 	AUXILIARY_USAGE_ENTRY_TYPE,
 	ActiveTaskTracker,
 	aggregateAuxiliaryUsage,
+	formatAuxiliaryUsage,
+	summarizeAuxiliaryUsage,
 	isAuxiliaryUsageEntry,
 } from "../lib/usage.ts";
 import type { AuxiliaryUsageEntryV1 } from "../lib/types.ts";
@@ -35,6 +37,17 @@ function entry(overrides: Partial<AuxiliaryUsageEntryV1> = {}): AuxiliaryUsageEn
 }
 
 describe("auxiliary usage", () => {
+	test("distinguishes delegated totals, missing usage, small amounts and real zero", () => {
+		const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 19827 };
+		const format = (...entries: AuxiliaryUsageEntryV1[]) => formatAuxiliaryUsage(summarizeAuxiliaryUsage(entries));
+		const total = entry({ executor: "delegation", usage });
+		assert.equal(format(total), "19,827 tokens · 费用未提供");
+		assert.equal(format(entry({ usage: undefined })), "用量未返回 · 费用未提供");
+		const cost = { ...entry().usage!.cost!, total: 0 };
+		assert.equal(format(entry({ usage: { ...usage, totalTokens: 0, cost } })), "0 tokens · $0.00");
+		assert.match(format(total, entry({ usage: { ...usage, cost: { ...cost, total: 0.001 } } })), /<\$0.01.*1 笔未提供/);
+	});
+
 	test("validates canonical entries and rejects payload-bearing impostors", () => {
 		assert.equal(isAuxiliaryUsageEntry(entry()), true);
 		assert.equal(isAuxiliaryUsageEntry({ ...entry(), prompt: "secret" }), false);

@@ -64,7 +64,7 @@ Only the global file is read for auxiliary routing:
 
 Project-local `auxiliary` config is intentionally ignored because a model route decides which provider receives project data. The config must not contain API keys, headers, or base URLs; authentication and endpoints stay in Pi's model registry.
 
-Run `/aux config` in TUI mode to edit the global runtime, usage-report toggle, default route, and task routes. `usageReports` defaults to `false`; when enabled it shows one notification per auxiliary attempt, one aggregate after each settled main turn, and a separate aggregate for command-scoped `/btw` or `/aux summarize` calls. The selected menu item shows a wrapped `Tip:` explaining its runtime impact. Model pickers use fuzzy matching across model IDs, full refs, and display names, so queries such as `5.6` or `sol` find `gpt-5.6-sol`. Each confirmed change is written atomically while preserving other `terrific.json` sections; malformed JSON is never overwritten.
+Run `/aux config` in TUI mode to edit the global runtime, usage-report toggle, default route, and task routes. `usageReports` defaults to `false`. Enable it to receive a background result or consolidated usage at settlement. The selected menu item shows a wrapped `Tip:` explaining its runtime impact. Model pickers use fuzzy matching across model IDs, full refs, and display names, so queries such as `5.6` or `sol` find `gpt-5.6-sol`. Each confirmed change is written atomically while preserving other `terrific.json` sections; malformed JSON is never overwritten.
 
 The Default route menu includes **Apply primary model to all tasks**. After confirmation, it copies the effective default model to the six public task routes and enables auxiliary routing for each. Existing thinking, timeout, output, retry, fallback, and unknown task fields remain unchanged; internal compatibility routes are excluded.
 
@@ -115,7 +115,9 @@ It never stages files, creates an upstream, force pushes, pushes tags, or rebase
 
 Each real attempt appends `terrific-pi:auxiliary-usage-v1` to the current session branch. Entries contain model/task/status/usage metadata only, never prompts, responses, diffs, URLs, tool arguments, or error stacks.
 
-When `auxiliary.usageReports` is enabled, each attempt produces an `Aux call` notification and `agent_settled` produces one `Aux turn` aggregate for the current main turn. Command-scoped `/btw` and `/aux summarize` attempts carry a metadata-only scope id and produce their own `Aux command` aggregate, so completion timing cannot move them between main turns. The toggle is off by default. These reports are independent from the main model's statusline tokens and cost.
+`web_research` and `aux_summarize` own their compact result rows. Expand for the full text. With `usageReports` enabled, a single tool call does not repeat its receipt as a notification. A background attempt produces one notification at settlement. Two or more attempts produce a single report with separate success, failure, cancellation and timeout counts. `/btw` and `/aux summarize` settle independently by scope ID. These reports stay separate from main-model usage.
+
+Delegated totals do not imply zero input, output or cost. `/aux status` distinguishes missing figures, partial costs, real zero and positive amounts below one cent. Delayed titles belong to their originating session and branch, even if a new input arrives first.
 
 While a call is active, status key `auxiliary` still tracks the task, but statusline progress ignores it so Taskboard can own live tool/model display (`web_research · provider/model` via tool updates).
 

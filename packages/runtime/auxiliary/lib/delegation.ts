@@ -157,6 +157,11 @@ export function delegateResearch(options: {
 	});
 }
 
+export function researchUrls(output: string): Set<string> {
+	return new Set((output.match(/https?:\/\/[^\s<>()\[\]{}"']+/g) ?? [])
+		.map((url) => url.replace(/[.,;:!?。，；：！？]+$/, "")));
+}
+
 export function validateResearchOutput(value: string): string {
 	const output = value
 		.replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))/g, "")
@@ -164,8 +169,7 @@ export function validateResearchOutput(value: string): string {
 		.trim();
 	if (!output) throw new Error("Research output is empty");
 	if (Array.from(output).length > 6_000) throw new Error("Research output exceeds 6,000 characters");
-	const urls = new Set((output.match(/https?:\/\/[^\s<>()\[\]{}"']+/g) ?? [])
-		.map((url) => url.replace(/[.,;:!?。，；：！？]+$/, "")));
+	const urls = researchUrls(output);
 	if (urls.size < 3) throw new Error("Research output must include at least three source URLs");
 	if (urls.size <= 8) return output;
 	const allowed = new Set([...urls].slice(0, 8));

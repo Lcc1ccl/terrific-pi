@@ -85,7 +85,7 @@ export interface ToolRenderController {
 	dispose(): void;
 }
 
-const NATIVE_TOOLS = new Set(["process_update", "subagent", "subagent_wait"]);
+const NATIVE_TOOLS = new Set(["process_update", "subagent", "subagent_wait", "web_research", "aux_summarize"]);
 const EXPLORATION = new Set(["read", "grep", "find", "ls"]);
 const SEARCH = new Set(["grep", "find"]);
 const MUTATION = new Set(["edit", "write"]);

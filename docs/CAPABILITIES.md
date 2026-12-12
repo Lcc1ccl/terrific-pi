@@ -52,7 +52,7 @@ Statusline uses the host theme for its visual hierarchy: the model and final pat
 | `settings.json` | root package entry and Pi model defaults |
 | `models.json` | custom providers/models and provider-sync output |
 
-All section writers preserve unknown sibling sections, which permits the separately installed Automation package to own `docsflow` without a shared runtime library. Taskboard's `maxPanelLines` and `toggleShortcut` remain global `terrific.json` settings; `/reload` applies shortcut changes.
+All section writers preserve unknown sibling sections, which permits the separately installed Automation package to own `docsflow` without a shared runtime library. Taskboard uses `maxPanelLines` and Pi's native fullscreen component clicks. The retired `toggleShortcut` setting is ignored. A branch-local `pi-goal` v1 record scopes plans of up to five steps to successive phases. Taskboard never writes goal state. Auxiliary owns its usage ledger and native research and summary receipts, including their compact presentation.
 
 ## Optional Integrations
 

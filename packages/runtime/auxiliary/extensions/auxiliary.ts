@@ -11,7 +11,8 @@ import { Type } from "typebox";
 
 import { loadAuxiliaryConfig, parseModelRef, resolveAuxiliaryConfigPath, resolveTaskRoute } from "../lib/config.ts";
 import { VISIBLE_AUXILIARY_TASKS, runAuxiliaryConfigTui } from "../lib/configure.ts";
-import { buildResearchRequest, delegateResearch, validateResearchOutput } from "../lib/delegation.ts";
+import { buildResearchRequest, delegateResearch, researchUrls, validateResearchOutput } from "../lib/delegation.ts";
+import { elapsed, receiptRenderer } from "../lib/receipt.ts";
 import { createFinalizationToolLock, createGitFinalizeReceipt, finalizeGit, GitFinalizeError, hasSiblingToolCall } from "../lib/git-finalize.ts";
 import {
 	buildCommitMessages,
@@ -27,6 +28,8 @@ import { AuxiliaryError, AuxiliaryRuntime } from "../lib/runtime.ts";
 import type { AuxiliaryErrorCode, AuxiliaryRouteConfig, AuxiliaryTaskKey, AuxiliaryUsageEntryV1 } from "../lib/types.ts";
 import {
 	aggregateAuxiliaryUsage,
+	formatAuxiliaryUsage,
+	summarizeAuxiliaryUsage,
 	AUXILIARY_USAGE_CHANGED_EVENT,
 	AUXILIARY_USAGE_ENTRY_TYPE,
 	AUXILIARY_USAGE_INGEST_EVENT,
@@ -153,70 +156,23 @@ function titleWasAttempted(ctx: ExtensionContext): boolean {
 		&& entry.data.task === "title_generation");
 }
 
-function auxiliaryUsageMetrics(entries: readonly AuxiliaryUsageEntryV1[]): string[] {
-	let input = 0;
-	let output = 0;
-	let cache = 0;
-	let unsplit = 0;
-	let cost = 0;
-	let hasUsage = false;
-	let hasUnknownUsage = false;
-	let hasKnownCost = false;
-	let hasUnknownCost = false;
-	for (const entry of entries) {
-		const usage = entry.usage;
-		if (!usage) {
-			hasUnknownUsage = true;
-			hasUnknownCost = true;
-			continue;
-		}
-		hasUsage = true;
-		input += usage.input;
-		output += usage.output;
-		cache += usage.cacheRead + usage.cacheWrite;
-		unsplit += Math.max(0, usage.totalTokens - usage.input - usage.output - usage.cacheRead - usage.cacheWrite);
-		const total = usage.cost?.total;
-		if (typeof total === "number" && Number.isFinite(total)) {
-			cost += total;
-			hasKnownCost = true;
-		} else {
-			hasUnknownCost = true;
-		}
+function usageReport(entries: readonly AuxiliaryUsageEntryV1[]): string | undefined {
+	const first = entries[0];
+	if (!first) return;
+	const metrics = formatAuxiliaryUsage(summarizeAuxiliaryUsage(entries), true);
+	if (entries.length === 1) {
+		if (!first.scopeId && ["web_research", "text_summary", "commit_message"].includes(first.task)) return;
+		const name = new Map([["compression", "上下文压缩"], ["title_generation", "标题生成"], ["text_summary", "摘要"], ["btw", "BTW"]]).get(first.task) ?? "AUX";
+		const status = first.status === "ok" ? `✓ ${name}` : first.status === "aborted" ? `${name}已取消`
+			: `✗ ${name}失败 · ${first.errorCode ?? first.status}`;
+		return [status, first.status === "aborted" && !first.usage ? "" : metrics, elapsed(first.durationMs)].filter(Boolean).join(" · ");
 	}
-	const metrics: string[] = [];
-	if (hasUsage) {
-		metrics.push(`in ${input.toLocaleString("en-US")}`, `out ${output.toLocaleString("en-US")}`, `cache ${cache.toLocaleString("en-US")}`);
-		if (unsplit > 0) metrics.push(`tokens ${unsplit.toLocaleString("en-US")}`);
-	}
-	if (hasUnknownUsage) metrics.push("usage unknown");
-	if (hasKnownCost) metrics.push(`$${cost.toFixed(2)}${hasUnknownCost ? " + unknown" : ""}`);
-	else if (hasUnknownCost) metrics.push("cost unknown");
-	return metrics;
-}
-
-function formatAuxiliaryCallReport(entry: AuxiliaryUsageEntryV1): string {
-	return [
-		`Aux call ${entry.task}`,
-		`${entry.provider}/${entry.model}`,
-		entry.errorCode ?? entry.status,
-		...auxiliaryUsageMetrics([entry]),
-		`${entry.durationMs}ms`,
-	].join(" · ");
-}
-
-function formatAuxiliaryAggregateReport(
-	entries: readonly AuxiliaryUsageEntryV1[],
-	label = "Aux turn",
-): string {
-	const counts = new Map<AuxiliaryUsageEntryV1["status"], number>();
-	for (const entry of entries) counts.set(entry.status, (counts.get(entry.status) ?? 0) + 1);
-	const statuses = (["ok", "error", "timeout", "aborted"] as const)
-		.flatMap((status) => counts.has(status) ? [`${counts.get(status)} ${status}`] : []);
-	return [
-		`${label} ${entries.length} ${entries.length === 1 ? "call" : "calls"}`,
-		...statuses,
-		...auxiliaryUsageMetrics(entries),
-	].join(" · ");
+	const labels = { ok: "成功", error: "失败", timeout: "超时", aborted: "取消" };
+	const statuses = Object.entries(labels).flatMap(([status, label]) => {
+		const count = entries.filter(entry => entry.status === status).length;
+		return count ? [`${label} ${count}`] : [];
+	});
+	return [`AUX ${entries.length} 次尝试`, ...statuses, metrics].join(" · ");
 }
 
 export default function auxiliary(pi: ExtensionAPI) {
@@ -237,6 +193,7 @@ export default function auxiliary(pi: ExtensionAPI) {
 	const eventUnsubscribes: Array<() => void> = [];
 	let usageReports = false;
 	let turnUsage: AuxiliaryUsageEntryV1[] = [];
+	let manualCompression: AuxiliaryUsageEntryV1[] | undefined;
 	const scopedUsage = new Map<string, AuxiliaryUsageEntryV1[]>();
 	const seenUsageIds = new Set<string>();
 
@@ -245,25 +202,25 @@ export default function auxiliary(pi: ExtensionAPI) {
 	const reportUsage = (
 		ctx: ExtensionContext,
 		entries: readonly AuxiliaryUsageEntryV1[],
-		label = "Aux turn",
 	): void => {
-		if (usageReports && entries.length > 0 && ctx.hasUI) {
-			ctx.ui.notify(formatAuxiliaryAggregateReport(entries, label), "info");
-		}
+		if (!usageReports || !ctx.hasUI) return;
+		const report = usageReport(entries);
+		if (report) ctx.ui.notify(report, entries.some(entry => entry.status === "error" || entry.status === "timeout") ? "warning" : "info");
 	};
 	const reportScopedUsage = (ctx: ExtensionContext, scopeId: string): void => {
 		const entries = scopedUsage.get(scopeId);
 		scopedUsage.delete(scopeId);
-		if (entries) reportUsage(ctx, entries, "Aux command");
+		if (entries) reportUsage(ctx, entries);
 	};
-	const cancelTitleGeneration = async (): Promise<void> => {
+	const cancelTitleGeneration = async (branchChanged = false): Promise<void> => {
 		const task = titleTask;
 		const controller = titleController;
 		const usage = settledTitleUsage;
+		// Tree navigation already changed the writable branch. Shutdown can still record an abort on the old one.
+		if (branchChanged) titleGeneration++;
 		controller?.abort();
-		// Let AuxiliaryRuntime record the abort before invalidating task ownership.
 		await Promise.resolve();
-		titleGeneration += 1;
+		if (!branchChanged) titleGeneration++;
 		if (titleTask === task) titleTask = undefined;
 		if (titleController === controller) titleController = undefined;
 		if (settledTitleUsage === usage) {
@@ -293,6 +250,10 @@ export default function auxiliary(pi: ExtensionAPI) {
 		seenUsageIds.add(entry.id);
 		pi.events.emit(AUXILIARY_USAGE_CHANGED_EVENT, { id: entry.id });
 		if (!usageReports) return;
+		if (entry.task === "compression" && manualCompression) {
+			manualCompression.push(entry);
+			return;
+		}
 		const target = entry.scopeId
 			? (scopedUsage.get(entry.scopeId) ?? [])
 			: entry.task === "title_generation" && settledTitleUsage
@@ -300,9 +261,6 @@ export default function auxiliary(pi: ExtensionAPI) {
 				: turnUsage;
 		if (entry.scopeId && !scopedUsage.has(entry.scopeId)) scopedUsage.set(entry.scopeId, target);
 		target.push(entry);
-		if (latestContext?.hasUI) {
-			latestContext.ui.notify(formatAuxiliaryCallReport(entry), entry.status === "ok" ? "info" : "warning");
-		}
 	};
 
 	const load = (ctx: ExtensionContext) => {
@@ -340,24 +298,27 @@ export default function auxiliary(pi: ExtensionAPI) {
 		if (!config.enabled) throw new AuxiliaryError("disabled", "Auxiliary runtime is disabled");
 		const route = resolveTaskRoute(config, "text_summary");
 		const selected = routeModel(route, ctx);
-		return summarizeText({
+		const startedAt = Date.now();
+		let tokens = 0;
+		const models = new Set<string>();
+		const summary = await summarizeText({
 			source,
 			focus,
 			format,
 			contextWindow: selected?.contextWindow ?? 128_000,
 			maxOutputTokens: route.maxOutputTokens,
 			signal,
-			call: async (messages, adapter, callSignal) => (await runtimeFor(ctx).call({
-				task: "text_summary",
-				executor: "call",
-				adapter,
-				systemPrompt: SUMMARY_SYSTEM_PROMPT,
-				messages,
-				requiredInput: "text",
-				scopeId,
-				signal: callSignal,
-			}, route)).text,
+			call: async (messages, adapter, callSignal) => {
+				const result = await runtimeFor(ctx).call({
+					task: "text_summary", executor: "call", adapter, systemPrompt: SUMMARY_SYSTEM_PROMPT,
+					messages, requiredInput: "text", scopeId, signal: callSignal,
+				}, route);
+				tokens += result.usage.totalTokens;
+				models.add(`${result.provider}/${result.model}`);
+				return result.text;
+			},
 		});
+		return { ...summary, tokens, model: [...models].join(", "), durationMs: Date.now() - startedAt };
 	};
 
 	const runResearch = async (
@@ -383,6 +344,7 @@ export default function auxiliary(pi: ExtensionAPI) {
 		}
 		if (candidates.length === 0) throw new AuxiliaryError("model_not_found", "No configured web research model is available");
 
+		const researchStarted = Date.now();
 		let lastError = "Web research failed";
 		let lastErrorCode: AuxiliaryErrorCode = "provider_error";
 		for (const [fallbackIndex, model] of candidates.entries()) {
@@ -442,26 +404,29 @@ export default function auxiliary(pi: ExtensionAPI) {
 					try {
 						const output = validateResearchOutput(response.output ?? "");
 						record("ok", undefined, response.tokens);
-						return { output, model: `${model.provider}/${model.id}`, tokens: response.tokens };
+						return { output, model: `${model.provider}/${model.id}`, tokens: response.tokens,
+							sourceCount: researchUrls(output).size, attempts: fallbackIndex + 1, durationMs: Date.now() - researchStarted };
 					} catch (error) {
-						record("error", "invalid_output");
+						record("error", "invalid_output", response.tokens);
 						lastError = error instanceof Error ? error.message : "Research output failed validation";
 						lastErrorCode = "invalid_output";
 						continue;
 					}
 				}
 				if (response.status === "cancelled" || response.status === "interrupted") {
-					record("aborted", "aborted");
+					record("aborted", "aborted", response.tokens);
 					throw new AuxiliaryError("aborted", "Web research was cancelled");
 				}
 				if (response.status === "timed_out") {
-					record("timeout", "timeout");
+					record("timeout", "timeout", response.tokens);
 					lastError = `Web research timed out for ${model.provider}/${model.id}`;
 					lastErrorCode = "timeout";
 					continue;
 				}
-				record("error", "provider_error");
-				lastError = `Web research failed for ${model.provider}/${model.id}: ${response.status}`;
+				record("error", "provider_error", response.tokens);
+				const detail = typeof response.error === "string" ? response.error.replace(/[\x00-\x1f\x7f]+/g, " ")
+					.replace(/https?:\/\/\S+|(?:bearer|api[_-]?key|token|password)\s*[:= ]\s*\S+/gi, "[redacted]").trim().slice(0, 300) : "";
+				lastError = `Web research failed for ${model.provider}/${model.id}: ${detail || response.status}`;
 				lastErrorCode = "provider_error";
 				if (response.status !== "failed") break;
 			} catch (error) {
@@ -485,10 +450,11 @@ export default function auxiliary(pi: ExtensionAPI) {
 				ctx.ui.setStatus("auxiliary", undefined);
 			}
 		}
-		throw new AuxiliaryError(lastErrorCode, lastError);
+		throw new AuxiliaryError(lastErrorCode, `${lastErrorCode}: ${lastError}`);
 	};
 
 	pi.registerTool({
+		...receiptRenderer("摘要"),
 		name: "aux_summarize",
 		label: "Auxiliary summarize",
 		description: "Summarize explicit text or the latest text tool result with the configured auxiliary model.",
@@ -506,12 +472,14 @@ export default function auxiliary(pi: ExtensionAPI) {
 			const result = await runSummary(ctx, source, params.focus, params.format ?? "brief", signal);
 			return {
 				content: [{ type: "text", text: result.text }],
-				details: { source: params.source, format: params.format ?? "brief", chunks: result.chunks },
+				details: { source: params.source, format: params.format ?? "brief", chunks: result.chunks,
+					model: result.model, tokens: result.tokens, durationMs: result.durationMs },
 			};
 		},
 	});
 
 	pi.registerTool({
+		...receiptRenderer("联网研究"),
 		name: "web_research",
 		label: "Web research",
 		description: "Delegate bounded multi-source web research to the configured read-only researcher model.",
@@ -538,7 +506,8 @@ export default function auxiliary(pi: ExtensionAPI) {
 			);
 			return {
 				content: [{ type: "text", text: result.output }],
-				details: { status: "completed", model: result.model, tokens: result.tokens },
+				details: { status: "completed", model: result.model, tokens: result.tokens, sourceCount: result.sourceCount,
+					attempts: result.attempts, durationMs: result.durationMs },
 			};
 		},
 	});
@@ -675,12 +644,7 @@ export default function auxiliary(pi: ExtensionAPI) {
 				lines.push(`git finalize: confirm ${config.git.confirm ? "on" : "off"} · headless ${config.git.allowHeadless ? "on" : "off"} · push ${config.git.allowPush ? "on" : "off"}`);
 				const usage = aggregateAuxiliaryUsage(branch);
 				if (usage.calls === 0) lines.push("usage: no auxiliary calls");
-				else {
-					const cost = usage.hasUnknownCost
-						? `$${usage.cost.toFixed(2)} + unknown cost`
-						: `$${usage.cost.toFixed(2)}`;
-					lines.push(`usage: ${usage.calls} calls · ${usage.tokens.toLocaleString()} tokens · ${cost}`);
-				}
+				else lines.push(`usage: ${usage.calls} calls · ${formatAuxiliaryUsage(usage)}`);
 				const errors = recentAuxiliaryErrors(branch);
 				for (const [task, code] of lastErrors) {
 					if (!errors.some((value) => value.startsWith(`${task}=`))) errors.push(`${task}=${code}`);
@@ -729,7 +693,7 @@ export default function auxiliary(pi: ExtensionAPI) {
 
 	pi.on("session_tree", async (_event, ctx) => {
 		const targetTitleAttempted = titleWasAttempted(ctx);
-		await cancelTitleGeneration();
+		await cancelTitleGeneration(true);
 		latestContext = ctx;
 		turnUsage = [];
 		scopedUsage.clear();
@@ -765,6 +729,9 @@ export default function auxiliary(pi: ExtensionAPI) {
 		}
 		const reason = `${event.reason}${event.willRetry ? " · retry yes" : " · retry no"}`;
 		triggerDiagnostics.set("compression", `triggered · ${reason}`);
+		// Manual /compact has no agent_settled. Its attempts must not be cleared by the next input.
+		const manual = event.reason === "manual";
+		if (manual) manualCompression = [];
 		try {
 			const compaction = await runtimeFor(ctx).compact({
 				preparation: event.preparation,
@@ -779,6 +746,12 @@ export default function auxiliary(pi: ExtensionAPI) {
 			if (error instanceof AuxiliaryError) lastErrors.set("compression", error.code);
 			triggerDiagnostics.set("compression", `failed · ${code}`);
 			return;
+		} finally {
+			if (manual && manualCompression) {
+				const attempts = manualCompression;
+				manualCompression = undefined;
+				reportUsage(ctx, attempts);
+			}
 		}
 	});
 
@@ -807,6 +780,9 @@ export default function auxiliary(pi: ExtensionAPI) {
 		triggerDiagnostics.set("title_generation", "triggered · first eligible settled turn");
 		settledTitleUsage = settledUsage;
 		const generation = titleGeneration;
+		const sessionId = ctx.sessionManager.getSessionId?.();
+		// The runner creates a new context for each event. Tree navigation and shutdown invalidate the generation.
+		const ownsTitle = () => generation === titleGeneration && latestContext?.sessionManager.getSessionId?.() === sessionId;
 		const controller = new AbortController();
 		titleController = controller;
 		let task!: Promise<void>;
@@ -825,7 +801,7 @@ export default function auxiliary(pi: ExtensionAPI) {
 					}],
 					requiredInput: "text",
 					signal: controller.signal,
-					shouldRecordAttempt: () => generation === titleGeneration && latestContext === ctx,
+					shouldRecordAttempt: ownsTitle,
 					validateOutput: (text, response) => {
 						if (response.stopReason === "length") throw new AuxiliaryError("invalid_output", "Title output was truncated");
 						const title = sanitizeTitle(text);
@@ -833,18 +809,20 @@ export default function auxiliary(pi: ExtensionAPI) {
 						return title;
 					},
 				}, route);
-				if (generation !== titleGeneration || controller.signal.aborted || latestContext !== ctx || pi.getSessionName()) return;
+				if (!ownsTitle() || controller.signal.aborted || pi.getSessionName()) return;
 				pi.setSessionName(result.text);
 				triggerDiagnostics.set("title_generation", "completed");
 				lastErrors.delete("title_generation");
 			} catch (error) {
-				if (generation === titleGeneration && error instanceof AuxiliaryError && error.code !== "aborted") {
+				if (ownsTitle() && error instanceof AuxiliaryError && error.code !== "aborted") {
 					lastErrors.set("title_generation", error.code);
 					triggerDiagnostics.set("title_generation", `failed · ${error.code}`);
 				}
 			} finally {
-				if (settledTitleUsage === settledUsage) settledTitleUsage = undefined;
-				if (generation === titleGeneration && latestContext === ctx) reportUsage(ctx, settledUsage);
+				if (ownsTitle() && settledTitleUsage === settledUsage) {
+					settledTitleUsage = undefined;
+					reportUsage(latestContext ?? ctx, settledUsage);
+				}
 				if (titleController === controller) titleController = undefined;
 				if (titleTask === task) titleTask = undefined;
 			}

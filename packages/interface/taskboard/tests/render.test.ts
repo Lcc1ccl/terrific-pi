@@ -162,6 +162,41 @@ describe("formatTaskboardLines", () => {
 		assert.match(lines[2] ?? "", /Update: Located the conflicting configuration/);
 	});
 
+	it("preserves the entire decision, action and inspect command before labels on short phones", () => {
+		const blocker = "确认每个附件上限20MB或50MB";
+		const active = "核对每个附件上限20MB或50MB";
+		const steps = [...snapshot().steps, { text: "Extra", status: "pending" as const }];
+		steps[1]!.text = active;
+		for (const width of [28, 32]) {
+			const board = state({ snapshot: snapshot({ steps, status: "blocked", blocker }), history: [snapshot()] });
+			const folded = formatTaskboardLines(board, width, plainTheme, 14);
+			const open = formatTaskboardLines({ ...board, expanded: true }, width, plainTheme, 14);
+			assert.ok(folded.join("").includes(blocker));
+			assert.ok(open.join("").includes(blocker));
+			assert.ok(open.join("").includes(active));
+			assert.ok(open.at(-1)?.includes("/taskboard inspect"));
+			assert.ok(formatTaskboardLines(state({ snapshot: snapshot({ steps }) }), width, plainTheme, 14).join("").includes(active));
+			assertFits(open, width);
+		}
+	});
+
+	it("keeps CJK actions on a separate line on phones and expands on short screens", () => {
+		const task = state({ snapshot: snapshot({ title: "Folderit：从实际使用路径打磨应用和官网", steps: [
+			{ text: "核对基线", status: "done" }, { text: "复测并核对缺口", status: "active" }, { text: "提交", status: "pending" },
+		] }) });
+		for (const width of [28, 32, 40, 48, 60, 80, 120]) for (const height of [14, 24]) {
+			const lines = formatTaskboardLines(task, width, plainTheme, height);
+			assertFits(lines, width);
+			if (width < 80) assert.match(lines[1]!, /复测并核对缺口/);
+			if (width < 48) assert.doesNotMatch(lines.join(""), /Running|1m05s/);
+			const open = formatTaskboardLines({ ...task, expanded: true }, width, plainTheme, height);
+			assertFits(open, width);
+			assert.ok(open.length <= height / 2);
+			assert.match(open.join(""), /▾.*复测并核对缺口/);
+			if (height === 14 || width < 48) assert.doesNotMatch(open.join(""), /[╭│]/);
+		}
+	});
+
 	it("keeps progress and elapsed time visible in narrow compact layouts", () => {
 		const lines = formatTaskboardLines(state({
 			activity: {
