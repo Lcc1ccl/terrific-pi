@@ -25,6 +25,7 @@ export const WIDGET_IDS = [
 	"cost",
 	"context",
 	"contextBar",
+	"compactions",
 	"branch",
 	"branchDiff",
 	"progress",
@@ -82,7 +83,7 @@ export function widgetLineOf(lines: WidgetLines, id: WidgetId): WidgetLineId | u
 export const DEFAULT_LINES: WidgetLines = {
 	line0: ["mode", "session", "path", "branch", "branchDiff"],
 	line1: ["state", "progress", "model", "fast", "duration", "runTtft"],
-	line2: ["contextBar", "cache", "tokens", "cost"],
+	line2: ["contextBar", "compactions", "cache", "tokens", "cost"],
 	line3: [],
 	line4: [],
 };
@@ -107,7 +108,7 @@ export const DEFAULT_WIDGET_ORDER: WidgetLines = {
 		"runStalls",
 		"runCostRate",
 	],
-	line2: ["contextBar", "cache", "tokens", "cost", "toolActivity"],
+	line2: ["contextBar", "compactions", "cache", "tokens", "cost", "toolActivity"],
 	line3: [],
 	line4: [],
 };
@@ -244,6 +245,7 @@ const LEGACY_WIDGET_GROUPS: Record<WidgetId, LegacyWidgetGroup> = {
 	fast: "project",
 	context: "usage",
 	contextBar: "usage",
+	compactions: "usage",
 	tokens: "usage",
 	cache: "usage",
 	cost: "usage",

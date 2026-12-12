@@ -20,6 +20,7 @@ Built for pi's `setFooter` extension API plus Appearance's versioned editor brid
 - Active-branch cumulative cache hit rate (`🎯…%` or `cache …%`)
 - Active-branch main cost (`$x.xx`, hidden when zero); Auxiliary reports its own usage separately and never merges it into footer totals
 - Context bar (remaining/used mode)
+- Completed context compactions on the active session branch, including restored history
 - Native OAuth **quota** for official Claude / Codex only
 - Environment counts (context files / skills / tools) after first agent start
 - Current agent-run tool activity aggregates (per-tool active/success + total errors)
@@ -44,7 +45,7 @@ With Appearance enabled:
 ```text
 editor top-left:     EDIT · session ·  ~/proj ·  main · +12 -3
 editor bottom-right: Ready · task · model high ·  ·  12s / 1m45s
-footer:               [██████░░] 60% ·  66.7% ·  1.5K ·  800 · $0.42
+footer:               [██████░░] 60% ·  2 ·  66.7% ·  1.5K ·  800 · $0.42
 ```
 
 `mode` and `fast` are configured by default but render only while active. Without an active Appearance editor owner, nonempty `LINE0` through `LINE4` render as footer rows in order so configured information is not lost. `/statusline` remains the configuration owner in both cases.
@@ -91,7 +92,7 @@ The complete default configuration is:
   "lines": {
     "line0": ["mode", "session", "path", "branch", "branchDiff"],
     "line1": ["state", "progress", "model", "fast", "duration", "runTtft"],
-    "line2": ["contextBar", "cache", "tokens", "cost"],
+    "line2": ["contextBar", "compactions", "cache", "tokens", "cost"],
     "line3": [],
     "line4": []
   },
@@ -148,7 +149,7 @@ editor bottom-right: ~/proj · session · main · in 1.5K · out 800 · CH 66.7%
   - cache -> `CH ...%`
   - context / contextBar -> `ctx ...`
   - duration -> `t ...`
-- omitted from the profile: `branchDiff`, `contextBar`, `duration`, `quota`, `environment`, `toolActivity`, `worktree`, `runtime`, and all `run*` metric widgets
+- omitted from the profile: `branchDiff`, `contextBar`, `compactions`, `duration`, `quota`, `environment`, `toolActivity`, `worktree`, `runtime`, and all `run*` metric widgets
 
 ### Recommended multi-line HUD
 
@@ -208,6 +209,7 @@ Context widgets retain Pi's raw token/window data but render a conservative perc
 | `cost` | active-branch main-session cost USD |
 | `context` | text context percent against the conservative safe-input budget with a window marker |
 | `contextBar` | window marker + compact bar + conservative safe-input percent |
+| `compactions` | completed context compactions, starting at zero (` 2` uses Nerd Fonts `nf-fa-refresh` in Nerd and plain modes, including narrow and minimal layouts; ASCII uses `@ 2`) |
 | `branch` | git branch with `⑂` in emoji mode |
 | `branchDiff` | committed line diff from merge-base to `HEAD` vs default branch |
 | `quota` | native OAuth Claude/Codex usage windows, including loading/first-load error state |
@@ -279,6 +281,14 @@ In TUI mode, `/statusline` opens a nested menu:
 - enum menus put the current value first and mark current/default values; numeric inputs are prefilled
 
 Each successful change is atomically written to the config file and the footer refreshes. Invalid JSON is reported and is not overwritten by ordinary menu changes; use a successful reload or confirmed reset to clear that state.
+
+### Turns, time, and compactions
+
+A Pi **turn** is one model response and any tool calls it requests. A single request can span several turns without compacting context.
+
+`duration` shows elapsed time from the first `agent_start` through `agent_settled` (including tool waits and retries), then cumulative active time since the session was loaded. Both numbers include the current run. Idle gaps are excluded. Starting, resuming, or reloading a session resets both timers; compaction does not.
+
+`compactions` counts saved `compaction` entries on the active branch. Manual and automatic compactions count; cancelled attempts, failures, and `/tree` branch summaries do not. Resuming a session or navigating the tree restores the count for that branch. To add it to an existing layout, open `/statusline` → **Widgets** and press Space on `compactions`.
 
 ### Data scope and refresh
 

@@ -34,6 +34,7 @@ const hudSnapshot: StatusSnapshot = {
 	fast: "",
 	tokens: { input: 12_500, output: 3_200, cacheRead: 4_000, cacheWrite: 500 },
 	cost: 0.42,
+	compactions: 12,
 	context: { tokens: 4_000, contextWindow: 100_000, percent: 4 },
 	branch: "main",
 	branchDiff: { additions: 12, deletions: 3 },
@@ -75,6 +76,16 @@ describe("editor status projection", () => {
 });
 
 describe("mobile field budgets", () => {
+	it("keeps the context and whole compaction count together on narrow rows", () => {
+		const value = { ...DEFAULT_CONFIG, iconMode: "plain" as const };
+		const built = buildWidgetSegments(hudSnapshot, value);
+		for (const width of [24, 32, 40, 48, 80, 120]) {
+			const row = renderStatusLine(built, value, TEST_THEME, width, truncateToWidth, visibleWidth, "line2")[0]!;
+			assert.match(row, /4% ·  12\b/);
+			assert.ok(visibleWidth(row) <= width);
+		}
+	});
+
 	it("keeps error activity ahead of state on custom editor and footer rows", () => {
 		const value = config(lines({ line1: ["toolActivity", "state"] }), { iconMode: "plain" });
 		const built = buildWidgetSegments({ ...hudSnapshot, runState: "Working",

@@ -283,7 +283,7 @@ export function fitSegmentsToWidth(
 const NARROW_FIELDS: Partial<Record<WidgetLineId, readonly (readonly [WidgetId, number])[]>> = {
 	line0: [["session", 12], ["path", 13], ["branch", 5], ["branchDiff", 12]],
 	line1: [["state", 5], ["progress", 4], ["model", 8], ["fast", 2], ["duration", 5], ["runTtft", 10], ["runTps", 10]],
-	line2: [["contextBar", 6], ["context", 6], ["cache", 6], ["tokens", 9], ["cost", 8]],
+	line2: [["contextBar", 6], ["context", 6], ["compactions", 6], ["cache", 6], ["tokens", 9], ["cost", 8]],
 };
 
 function middleEllipsize(text: string, width: number, measure: (text: string) => number): string {

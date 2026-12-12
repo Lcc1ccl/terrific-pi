@@ -1,3 +1,5 @@
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+
 import {
 	DEFAULT_CONFIG,
 	enabledWidgets,
@@ -9,6 +11,7 @@ import {
 	formatBranch,
 	formatBranchDiff,
 	formatCache,
+	formatCompactions,
 	formatContextBar,
 	formatContextText,
 	formatContextUnavailable,
@@ -31,7 +34,7 @@ import {
 	thinkingLevelTone,
 	type SegmentContent,
 } from "./format.ts";
-import { formatWidgetSeparator, groupSegmentsByLines, stripTerminalControls } from "./render.ts";
+import { renderStatusLine, stripTerminalControls } from "./render.ts";
 import type {
 	RunState,
 	StatusSnapshot,
@@ -113,6 +116,7 @@ export const PREVIEW_SNAPSHOT: StatusSnapshot = {
 	fast: "",
 	tokens: { input: 1500, output: 800, cacheRead: 4000, cacheWrite: 500 },
 	cost: 0.42,
+	compactions: 2,
 	context: { tokens: 40_000, contextWindow: 100_000, percent: 40 },
 	branch: "main",
 	branchDiff: { additions: 12, deletions: 3 },
@@ -174,24 +178,13 @@ export function formatWidgetsPreview(
 export function formatWidgetsPreviewLines(
 	lines: WidgetLines,
 	config: StatuslineConfig = DEFAULT_CONFIG,
+	width = Number.MAX_SAFE_INTEGER,
 ): string[] {
-	const previewConfig: StatuslineConfig = {
-		...config,
-		lines: {
-			line0: [...lines.line0],
-			line1: [...lines.line1],
-			line2: [...lines.line2],
-			line3: [...lines.line3],
-			line4: [...lines.line4],
-		},
-	};
+	const previewConfig = { ...config, lines };
 	const segments = buildWidgetSegments(PREVIEW_SNAPSHOT, previewConfig);
 	if (segments.length === 0) return ["(none)"];
-	const separator = formatWidgetSeparator(previewConfig.spacing, previewConfig.separator ?? "dot");
-	const groups = groupSegmentsByLines(segments, previewConfig).filter((group) => group.length > 0);
-	return groups.length > 0
-		? groups.map((group) => group.map((segment) => segment.text).join(separator))
-		: ["(empty)"];
+	return renderStatusLine(segments, previewConfig, { fg: (_color, text) => text }, width,
+		truncateToWidth, visibleWidth, "line0").map((row) => row.trimStart());
 }
 
 export function buildWidgetSegments(snapshot: StatusSnapshot, config: StatuslineConfig): WidgetSegment[] {
@@ -273,6 +266,9 @@ export function buildWidgetSegments(snapshot: StatusSnapshot, config: Statusline
 				}
 				break;
 			}
+			case "compactions":
+				pushContent(segments, id, "usage", formatCompactions(snapshot.compactions, iconMode), priority);
+				break;
 			case "context": {
 				const percent = snapshot.context?.percent;
 				const body = formatContextText(percent, config.contextMode, minimal, iconMode)

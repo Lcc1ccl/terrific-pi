@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 
-import { DEFAULT_CONFIG } from "../lib/config.ts";
+import { DEFAULT_CONFIG, WIDGET_IDS, mergeStatuslineConfig } from "../lib/config.ts";
 import { WidgetsSetupComponent } from "../lib/widgets-setup.ts";
 import type { WidgetLines } from "../lib/types.ts";
 
@@ -50,6 +50,42 @@ it("renders all five lines and moves disabled widgets before enabling them", () 
 
 	component.handleInput(" ");
 	assert.deepEqual(changes.at(-1), lines({ line1: ["path"], line2: ["tokens"] }));
+});
+
+it("enables compactions beside contextBar via Space in pre-compactions layouts", () => {
+	const old = lines({ line1: ["state", "model", "duration"], line2: ["contextBar", "tokens"] });
+	const config = mergeStatuslineConfig({ lines: old, widgetOrder: old });
+	const changes: WidgetLines[] = [];
+	const component = new WidgetsSetupComponent({
+		title: "Widgets", allWidgets: WIDGET_IDS, lines: config.lines, widgetOrder: config.widgetOrder,
+		theme: { fg: (_color, text) => text }, previewConfig: config,
+		keybindings: { matches: () => false },
+		onChange(next) { changes.push(next); return true; },
+		done() {}, requestRender() {},
+	});
+	for (let i = 0; i < WIDGET_IDS.length && !component.render(120).includes("› [ ] compactions"); i++) {
+		component.handleInput("j");
+	}
+	assert.ok(component.render(120).includes("› [ ] compactions"));
+	component.handleInput(" ");
+	assert.deepEqual(changes[0], { ...old, line2: ["contextBar", "compactions", "tokens"] });
+	component.handleInput(" ");
+	assert.deepEqual(changes[1], old);
+});
+
+it("keeps the compaction icon and count together in narrow widget previews", () => {
+	for (const [iconMode, minimal, width] of [["plain", false, 32], ["plain", true, 28], ["nerd", false, 26]] as const) {
+		const config = mergeStatuslineConfig({ iconMode, minimal, lines: { line2: ["contextBar", "cache", "tokens", "cost"] } });
+		const component = new WidgetsSetupComponent({
+			title: "Widgets", allWidgets: ["contextBar", "compactions", "cache", "tokens", "cost"],
+			lines: config.lines, widgetOrder: config.widgetOrder, previewConfig: config,
+			theme: { fg: (_color, text) => text }, keybindings: { matches: () => false },
+			onChange: () => true, done() {}, requestRender() {},
+		});
+		component.handleInput("j");
+		component.handleInput(" ");
+		assert.match(component.render(width).at(-1)!, / 2\b/, `${iconMode} ${width}`);
+	}
 });
 
 it("reopens disabled widgets on their persisted lines", () => {

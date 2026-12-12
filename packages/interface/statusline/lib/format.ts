@@ -143,6 +143,13 @@ export function formatCache(
 	]);
 }
 
+export function formatCompactions(count: number, iconMode: IconMode): SegmentContent {
+	return content([
+		{ text: `${resolveGlyphs(iconMode).compactions} `, tone: "icon" },
+		{ text: String(count), tone: "value" },
+	]);
+}
+
 function contextLabel(minimal: boolean, iconMode: IconMode): SegmentPart {
 	if (resolveIconMode(iconMode) === "plain") {
 		return { text: minimal ? "ctx " : "context ", tone: "label" };

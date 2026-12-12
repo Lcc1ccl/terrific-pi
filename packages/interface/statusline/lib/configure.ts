@@ -136,7 +136,12 @@ export function initialEditorLines(
 	for (const id of allWidgets) {
 		if (seen.has(id)) continue;
 		seen.add(id);
-		editorLines.line1.push(id);
+		if (id === "compactions") {
+			// Older saved catalogs lack this widget. Keep it out of LINE1's narrow run layout.
+			editorLines.line2.splice(editorLines.line2.indexOf("contextBar") + 1, 0, id);
+		} else {
+			editorLines.line1.push(id);
+		}
 	}
 	return editorLines;
 }

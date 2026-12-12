@@ -54,7 +54,7 @@ function harness(exec: (...args: any[]) => Promise<any>) {
 		signal: undefined,
 		getContextUsage: () => undefined,
 		sessionManager: {
-			getBranch: () => [],
+			getBranch: (): { type: string }[] => [],
 			getSessionName: () => undefined,
 		},
 		modelRegistry: {
@@ -133,6 +133,29 @@ async function settledRun(app: ReturnType<typeof harness>, ctx: any): Promise<vo
 }
 
 describe("statusline migration lifecycle", () => {
+	it("restores and refreshes completed compactions on the active branch, not per turn", async () => {
+		const { cwd } = config({ lines: { line2: ["compactions"] }, iconMode: "plain" });
+		const app = harness(async () => ({ code: 1, stdout: "", stderr: "" }));
+		const ctx = app.makeCtx(cwd);
+		const branch = [{ type: "compaction" }, { type: "branch_summary" }];
+		ctx.sessionManager.getBranch = () => branch;
+		await app.emit("session_start", { reason: "resume" }, ctx);
+		const footer = app.mountFooter();
+		const display = () => footer.render(80).join("").trim();
+		assert.equal(display(), " 1");
+		await settledRun(app, ctx);
+		await app.emit("session_compact_failed", { aborted: true }, ctx);
+		assert.equal(display(), " 1");
+		branch.push({ type: "compaction" });
+		await app.emit("session_compact", { reason: "threshold" }, ctx);
+		assert.equal(display(), " 2");
+		await app.commands.get("statusline").handler("reload", ctx);
+		assert.equal(display(), " 2");
+		branch.length = 0;
+		await app.emit("session_tree", {}, ctx);
+		assert.equal(display(), " 0");
+	});
+
 	it("uses refreshed model limits and reprices usage on model selection and reload", async () => {
 		const { cwd } = config({ widgets: ["context", "cost"], iconMode: "plain", contextMode: "used" });
 		const app = harness(async () => ({ code: 1, stdout: "", stderr: "" }));

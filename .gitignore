@@ -30,6 +30,7 @@ auth.json
 # Build / cache
 build/
 .cache/
+.scratch/
 coverage/
 .turbo/
 __pycache__/

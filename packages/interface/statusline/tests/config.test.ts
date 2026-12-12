@@ -59,7 +59,7 @@ describe("mergeStatuslineConfig", () => {
 		assert.deepEqual(DEFAULT_CONFIG.lines, {
 			line0: ["mode", "session", "path", "branch", "branchDiff"],
 			line1: ["state", "progress", "model", "fast", "duration", "runTtft"],
-			line2: ["contextBar", "cache", "tokens", "cost"],
+			line2: ["contextBar", "compactions", "cache", "tokens", "cost"],
 			line3: [],
 			line4: [],
 		});
@@ -69,7 +69,7 @@ describe("mergeStatuslineConfig", () => {
 				"state", "progress", "model", "fast", "duration", "runTtft", "context", "quota", "environment",
 				"worktree", "runtime", "runTps", "runDuration", "runTokens", "runStalls", "runCostRate",
 			],
-			line2: ["contextBar", "cache", "tokens", "cost", "toolActivity"],
+			line2: ["contextBar", "compactions", "cache", "tokens", "cost", "toolActivity"],
 			line3: [],
 			line4: [],
 		});
