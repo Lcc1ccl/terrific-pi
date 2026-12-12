@@ -101,7 +101,7 @@ async function check(theme, scenario, mode) {
     for (const [width, height] of sizes) {
       tmux('resize-window', '-t', 'gate', '-x', String(width), '-y', String(height));
       await delay(180);
-      const pane = await wait(view === 'review' ? /╭ Changes/ : /Need: 请选择日期格式/);
+      const pane = await wait(view === 'review' ? /╭ Changes.*╮[^]*╰─+╯/ : /Need: 请选择日期格式/);
       const rows = pane.trimEnd().split('\n');
       assert.ok(rows.length <= height && rows.every(row => visibleWidth(row) <= width), pane);
       if (view === 'review') {
