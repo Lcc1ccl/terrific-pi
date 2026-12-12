@@ -200,7 +200,7 @@ Context widgets retain Pi's raw token/window data but render a conservative perc
 | id | description |
 |----|-------------|
 | `path` | cwd with `~` abbreviation, non-plain folder marker, and left ellipsis under width pressure |
-| `session` | session display name |
+| `session` | session display name. On `LINE0` the title expands into spare columns after the other widgets fit. |
 | `model` | model id + thinking level |
 | `mode` | active `/mode` badge with quiet risk-ladder colors (ASK dim · PLAN muted · EDIT text · AUTO soft thinkingLow) |
 | `fast` | `` (or `fast` in plain mode) while `/fast` is on |
@@ -217,7 +217,7 @@ Context widgets retain Pi's raw token/window data but render a conservative perc
 | `toolActivity` | current agent-run tool counts; `detailed` keeps per-tool rows, `compact` shows error total + `core_tools` (bash/edit/read/write) + `aux_tools` (web_research/aux_summarize/git_finalize); metadata-only `process_update` is excluded |
 | `worktree` | porcelain-v2 branch/ahead/behind/stash/conflict/rename/delete/staged/modified/untracked summary; disabled means no Git status command |
 | `runtime` | project-marker runtime and optional version; ambiguous projects render `runtime ?`; disabled means no version command |
-| `runTps` | aggregate output tokens per generation second for the last settled agent run |
+| `runTps` | aggregate output tokens per generation second for the last settled agent run. Shows the speed glyph and `42.5/s`, or just `42.5/s` in plain mode. |
 | `runTtft` | first-turn time to first token for the last settled agent run |
 | `runDuration` | wall duration of the last settled agent run |
 | `runTokens` | input/output usage for the last settled agent run; unavailable usage renders `usage ?` |

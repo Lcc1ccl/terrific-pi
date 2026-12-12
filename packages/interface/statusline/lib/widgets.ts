@@ -202,10 +202,13 @@ export function buildWidgetSegments(snapshot: StatusSnapshot, config: Statusline
 			}
 			case "session":
 				if (snapshot.sessionName) {
-					const sessionName = formatSessionName(snapshot.sessionName);
+					const fullText = stripTerminalControls(snapshot.sessionName).trim();
+					if (!fullText) break;
+					const sessionName = formatSessionName(fullText);
 					segments.push({
 						id,
 						accent: "session",
+						fullText,
 						text: sessionName,
 						parts: [{ text: sessionName, tone: "muted" }],
 						priority,

@@ -226,6 +226,8 @@ export interface WidgetSegment {
 	text: string;
 	/** Optional dual-tone parts; `text` must equal joined part texts. */
 	parts?: SegmentPart[];
+	/** Unabridged title for reclaiming spare columns after fitting the other widgets. */
+	fullText?: string;
 	/** Alternate contents for narrow rows, ordered from most to least informative. */
 	compact?: string[];
 	/** Higher values are dropped first when the line is too narrow. Default 50. */

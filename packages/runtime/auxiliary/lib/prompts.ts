@@ -6,8 +6,8 @@ const CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 const INLINE_CONTROL_RE = /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/;
 const COMMIT_TYPES = new Set(["feat", "fix", "refactor", "perf", "docs", "test", "build", "chore", "style", "ci"]);
 
-// Leave room for the terminal's Pi marker and workspace suffix on narrow screens.
-export const TITLE_MAX_COLUMNS = 16;
+// Bound unexpected model output independently of the prompt's short-title target.
+export const TITLE_MAX_COLUMNS = 64;
 
 export function sanitizeTitle(value: string): string | undefined {
 	const withoutAnsi = value.replace(ANSI_RE, "");

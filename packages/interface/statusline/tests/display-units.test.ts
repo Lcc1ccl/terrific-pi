@@ -87,11 +87,24 @@ describe("glyph modes", () => {
 });
 
 describe("run metric widgets", () => {
+	it("shows the speed glyph and a per-second rate without a TPS label", () => {
+		for (const iconMode of ["nerd", "emoji", "ascii", "auto", "plain"] as const) {
+			const config = configFor(["runTps"], { iconMode });
+			const prefix = iconMode === "plain" ? "" : `${resolveGlyphs(iconMode).speed} `;
+			assert.equal(buildWidgetSegments(snapshot, config)[0]?.text, `${prefix}42.5/s`);
+			const missing = { ...snapshot, performance: { ...snapshot.performance!, tps: null } };
+			const missingRate = buildWidgetSegments(missing, config)[0]!;
+			assert.equal(missingRate.text, `${prefix}?`);
+			assert.equal(missingRate.parts?.at(-1)?.tone, "muted");
+			assert.ok(formatRunNotification(snapshot.performance!, iconMode).text.startsWith(`${prefix}42.5/s · `));
+		}
+	});
+
 	it("formats each settled-run metric independently", () => {
 		const segments = buildWidgetSegments(snapshot, configFor(runMetricWidgets, { iconMode: "plain" }));
 		assert.deepEqual(segments.map((segment) => segment.id), runMetricWidgets);
 		assert.deepEqual(segments.map((segment) => segment.text), [
-			"TPS 42.5", "TTFT 1.2s", "run 5.0s", "in 50 · out 20", "stall 1/4.3s", "$4.00/M",
+			"42.5/s", "TTFT 1.2s", "run 5.0s", "in 50 · out 20", "stall 1/4.3s", "$4.00/M",
 		]);
 	});
 
@@ -107,7 +120,7 @@ describe("run metric widgets", () => {
 				usageAvailable: false,
 			},
 		}, configFor(["runTps", "runTtft", "runTokens", "runCostRate"], { iconMode: "plain" }));
-		assert.deepEqual(segments.map((segment) => segment.text), ["TPS ?", "TTFT 1.2s", "usage ?"]);
+		assert.deepEqual(segments.map((segment) => segment.text), ["?", "TTFT 1.2s", "usage ?"]);
 	});
 
 	it("formats notification text without separators for omitted metrics", () => {
@@ -120,7 +133,7 @@ describe("run metric widgets", () => {
 			stallCount: 0,
 			rateUsdPerMTokens: null,
 			usageAvailable: false,
-		}, "plain").text, "TPS ? · TTFT 1.2s · run 5.0s · usage ?");
+		}, "plain").text, "? · TTFT 1.2s · run 5.0s · usage ?");
 	});
 });
 

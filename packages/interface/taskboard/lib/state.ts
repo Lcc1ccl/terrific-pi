@@ -329,6 +329,7 @@ export function semanticProcessEqual(
 		version: snapshot.version,
 		title: snapshot.title,
 		status: snapshot.status,
+		waitingForContinuation: snapshot.waitingForContinuation,
 		steps: snapshot.steps.map(({ text, status }) => ({ text, status })),
 		update: snapshot.update,
 		blocker: snapshot.blocker,
@@ -485,6 +486,7 @@ export function isProcessSnapshot(value: unknown): value is ProcessSnapshot {
 		|| !isCleanText(value.title, 120, true)
 		|| typeof value.status !== "string"
 		|| !PROCESS_STATUSES.has(value.status as ProcessStatus)
+		|| (value.waitingForContinuation !== undefined && (value.status !== "waiting" || value.waitingForContinuation !== true))
 		|| !Array.isArray(value.steps)
 		|| value.steps.length < 1
 		|| value.steps.length > 5
@@ -607,6 +609,7 @@ export function settleSnapshot(snapshot: ProcessSnapshot, now = Date.now()): Pro
 	const next = cloneSnapshot(snapshot);
 	if (next.status === "running") {
 		next.status = "waiting";
+		next.waitingForContinuation = true;
 		next.update ??= "Waiting for continuation";
 		next.updatedAt = now;
 	}
@@ -622,6 +625,7 @@ export function interruptSnapshot(
 	return {
 		...cloneSnapshot(snapshot),
 		status: "interrupted",
+		waitingForContinuation: undefined,
 		update: reason === "aborted" ? "Run interrupted" : "Run stopped after an error",
 		updatedAt: now,
 	};

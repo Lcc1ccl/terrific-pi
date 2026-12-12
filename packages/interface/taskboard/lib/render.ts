@@ -54,9 +54,14 @@ function currentStep(snapshot: ProcessSnapshot): ProcessStep | undefined {
 		?? snapshot.steps.at(-1);
 }
 
+function stepCount(snapshot: ProcessSnapshot, step = currentStep(snapshot)): string {
+	const position = snapshot.status === "completed" || !step ? doneCount(snapshot) : snapshot.steps.indexOf(step) + 1;
+	return `${position}/${snapshot.steps.length}`;
+}
+
 function stepProgress(snapshot: ProcessSnapshot, step = currentStep(snapshot)): string {
-	if (snapshot.status === "completed" || !step) return `${doneCount(snapshot)}/${snapshot.steps.length}`;
-	return `Step ${snapshot.steps.indexOf(step) + 1}/${snapshot.steps.length}`;
+	const count = stepCount(snapshot, step);
+	return snapshot.status === "completed" || !step ? count : `Step ${count}`;
 }
 
 function stepSymbol(step: ProcessStep): string {
@@ -77,15 +82,8 @@ function formatOutcome(outcome: RecentToolOutcome): string {
 	return `${outcome.isError ? "!" : "✓"} ${formatTool(outcome)}`;
 }
 
-function formatActivity(activity: ActivitySnapshot): { text?: string; active: boolean } {
-	if (activity.activeTools.length > 0) {
-		const count = activity.activeTools.length;
-		return { text: `Running ${count} tool${count === 1 ? "" : "s"}`, active: true };
-	}
-	return {
-		...(activity.recentOutcome ? { text: activity.recentOutcome.isError ? "Latest tool failed" : "Latest tool finished" } : {}),
-		active: false,
-	};
+function toolFailure(activity: ActivitySnapshot): string | undefined {
+	return !activity.activeTools.length && activity.recentOutcome?.isError ? "Latest tool failed" : undefined;
 }
 
 function fit(lines: string[], width: number): string[] {
@@ -123,8 +121,9 @@ function detailLine(snapshot: ProcessSnapshot): string | undefined {
 function passiveLines(state: TaskboardRenderState, theme: ProcessTheme): string[] {
 	const label = STAGE_LABELS[state.activity.stage];
 	if (!label) return [];
-	const activity = formatActivity(state.activity);
-	const suffix = activity.text ? ` · ${activity.text}` : "";
+	const count = state.activity.activeTools.length;
+	const activity = count ? `Running ${count} tool${count === 1 ? "" : "s"}` : toolFailure(state.activity);
+	const suffix = activity ? ` · ${activity}` : "";
 	return [`${theme.fg("accent", "●")} ${label}${suffix}`];
 }
 
@@ -155,54 +154,32 @@ function formatTokenPair(usage: { input: number; output: number }): string {
 	return `↑${formatTokens(usage.input)} ↓${formatTokens(usage.output)}`;
 }
 
-function compactSummary(state: TaskboardRenderState, width: number, theme: ProcessTheme, rows: number): string[] {
-	const snapshot = state.snapshot!;
-	const meta = STATUS_META[snapshot.status];
-	const current = currentStep(snapshot)!;
-	const elapsed = stepElapsedMs(telemetryForStep(snapshot, state.telemetry, current), state.now);
-	const progress = stepProgress(snapshot, current);
-	const status = goalStatus(state);
-	const label = status || (snapshot.status === "running" ? meta.symbol : `${meta.symbol} ${meta.label}`);
-	const prefix = `▸ ${status ? label : theme.fg(meta.tone, label)}`;
-	const phase = phaseLabel(snapshot);
-	const time = elapsed === undefined || snapshot.status !== "running" ? "" : ` · ${formatElapsed(elapsed)}`;
-	const heading = [prefix, phase, snapshot.title].filter(Boolean).join(" · ");
-	const shortHeading = `▸ ${[phase, snapshot.title].filter(Boolean).join(" · ")}`;
-	const single = `${heading} · ${progress} · ${current.text}${time}`;
-	if (width >= 80 && snapshot.status === "running" && visibleWidth(single) <= width) return [single];
-	if (width < 72 && !phase && !status) {
-		const badge = snapshot.status === "running" ? meta.symbol : width < 48 ? meta.label : label;
-		const count = progress.replace(/^Step /, "");
-		const title = truncateToWidth(snapshot.title, 16, "…");
-		const header = `▸ ${theme.fg(meta.tone, badge)} ${count} · ${title}`;
-		// Never abbreviate a decision or an action just to make room for a timer.
-		const step = fitFact(current.text, width, current.text);
-		const timer = elapsed === undefined ? "" : formatElapsed(elapsed);
-		const timed = alignColumns(step, timer, width);
-		const lines = [header, theme.bold(timed)];
-		const detail = detailLine(snapshot);
-		if (detail) {
-			const short = detail.replace(/^Verification: /, "Check: ").replace(/^Artifacts: /, "Items: ");
-			const fact = fitFact(short, width, short.replace(/^[^:]+: /, ""));
-			if (snapshot.status === "running" || (snapshot.status === "completed" && rows >= 20)) lines.push(fact);
-			else lines.splice(1, 0, theme.bold(fact));
-		} else if (state.activityMode === "full" && snapshot.status === "running") lines.push(...passiveLines(state, theme));
-		return lines;
+function compactHeading(snapshot: ProcessSnapshot, current: ProcessStep, width: number, elapsed?: number): string {
+	const title = `▸ ${snapshot.title}`;
+	const phase = snapshot.phase ? `阶段 ${snapshot.phase.index} · ` : "";
+	const count = stepCount(snapshot, current);
+	let suffix = `  ${phase}步骤 ${count}`;
+	if (width < 48 || visibleWidth(title + suffix) > width) suffix = `  ${phase}${count}`;
+	if (visibleWidth(suffix) + 5 > width) suffix = `  ${count}`;
+	if (visibleWidth(suffix) + 3 > width) return truncateToWidth(title, width, "…");
+	const timer = elapsed !== undefined && width >= 48 ? ` · ${formatElapsed(elapsed)}` : "";
+	if (visibleWidth(title + suffix + timer) <= width) return title + suffix + timer;
+	return truncateToWidth(title, width - visibleWidth(suffix), "…") + suffix;
+}
+
+function compactAction(snapshot: ProcessSnapshot, current: ProcessStep): string {
+	switch (snapshot.status) {
+		case "running": return current.text;
+		case "blocked": return snapshot.blocker ?? current.text;
+		case "waiting":
+			if (snapshot.waitingForContinuation || snapshot.update === "Waiting for continuation") return "等待继续";
+			return snapshot.update ?? "等待继续";
+		case "interrupted":
+			if (snapshot.update === "Run stopped after an error") return "已中断，运行出错";
+			return snapshot.update && snapshot.update !== "Run interrupted" ? snapshot.update : "已中断";
+		case "completed":
+			return snapshot.verification ?? snapshot.update ?? "已完成";
 	}
-	const reason = snapshot.status === "running" ? undefined : detailLine(snapshot);
-	const action = snapshot.status === "completed" && phase ? `✓ 本阶段 ${progress} 已完成` : reason ?? current.text;
-	const position = snapshot.status === "completed" ? progress : `第 ${snapshot.steps.indexOf(current) + 1} 步`;
-	if (width < 48) {
-		if (snapshot.status === "completed" && state.goal?.status === "active") return [shortHeading, `  ✓ 本阶段 ${progress} · 目标继续`];
-		const tag = !reason && snapshot.status !== "completed" ? `${position}  ` : "";
-		const body = fitFact(action, width, reason ? snapshot.blocker ?? snapshot.verification ?? snapshot.update ?? action : action, tag);
-		return [snapshot.status === "running" && !status ? shortHeading : heading, theme.bold(body)];
-	}
-	const suffix = snapshot.status === "completed" && phase ? "" : ` · ${progress}`;
-	const title = truncateToWidth(heading, width - visibleWidth(suffix), "…");
-	const room = visibleWidth(heading + suffix + time) <= width;
-	const body = reason ? snapshot.blocker ?? snapshot.verification ?? snapshot.update ?? action : action;
-	return [title + suffix + (room ? time : ""), theme.bold(fitFact(action, width, body))];
 }
 
 function phaseLabel(snapshot: ProcessSnapshot): string {
@@ -219,21 +196,26 @@ export function goalStatus(state: TaskboardRenderState): string {
 	}
 }
 
-function compactLines(state: TaskboardRenderState, width: number, theme: ProcessTheme, rows: number): string[] {
+function compactLines(state: TaskboardRenderState, width: number, theme: ProcessTheme): string[] {
 	const snapshot = state.snapshot!;
-	const lines = compactSummary(state, width, theme, rows);
-	if (snapshot.status !== "running" || width < 72) return lines;
-	const detail = detailLine(snapshot);
-	if (state.activityMode === "full") {
-		const activity = formatActivity(state.activity);
-		if (activity.text) lines.push(`  ${activity.active ? "↳ " : ""}${activity.text}`);
-		else {
-			const stage = STAGE_LABELS[state.activity.stage];
-			if (stage) lines.push(`  ${stage}`);
-		}
-	}
-	if (detail) lines.push(`  ${detail}`);
-	return lines.slice(0, 3);
+	const current = currentStep(snapshot)!;
+	const running = snapshot.status === "running";
+	const elapsed = running ? stepElapsedMs(telemetryForStep(snapshot, state.telemetry, current), state.now) : undefined;
+	const goal = goalStatus(state);
+	const goalIsAction = goal && (snapshot.status === "completed" || snapshot.waitingForContinuation);
+	const action = goalIsAction
+		? state.goal?.status === "active" ? `本阶段已完成，${goal}` : goal
+		: compactAction(snapshot, current);
+	const goalTone = state.goal?.status === "paused" || state.goal?.status === "budget_limited" ? "warning" : "success";
+	const tone = goalIsAction ? goalTone : STATUS_META[snapshot.status].tone;
+	const lines = [
+		compactHeading(snapshot, current, width, elapsed),
+		theme.bold(theme.fg(tone, fitFact(action, width, action))),
+	];
+	const failure = running && state.activityMode === "full" && toolFailure(state.activity);
+	if (goal && !goalIsAction) lines.push(theme.fg(goalTone, `  ${goal}`));
+	else if (failure) lines.push(theme.fg("error", `  ${failure}`));
+	return lines;
 }
 
 function modelSummary(models: readonly string[]): string {
@@ -330,8 +312,8 @@ function hiddenPanelSummary(items: readonly PanelItem[]): string {
 	return `+${items.length} hidden${categories.length > 0 ? ` (${categories.join(", ")})` : ""}`;
 }
 
-function fitFact(line: string, width: number, plain: string, tag = ""): string {
-	for (const candidate of [`  ${tag}${line}`, `  ${plain}`, plain]) {
+function fitFact(line: string, width: number, plain: string): string {
+	for (const candidate of [`  ${line}`, `  ${plain}`, plain]) {
 		if (visibleWidth(candidate) <= width) return candidate;
 	}
 	return truncateToWidth(plain, width, "…");
@@ -344,7 +326,7 @@ function pastPhase(item: ProcessSnapshot): string {
 function smallPanel(state: TaskboardRenderState, width: number, budget: number, theme: ProcessTheme): string[] {
 	const snapshot = state.snapshot!;
 	const status = goalStatus(state) || (snapshot.status === "running" ? "" : STATUS_META[snapshot.status].label);
-	const progress = stepProgress(snapshot).replace(/^Step /, "");
+	const progress = stepCount(snapshot);
 	const lines = [`▾ ${[status, phaseLabel(snapshot), progress, snapshot.title].filter(Boolean).join(" ")}`];
 	const facts = detailLine(snapshot);
 	if (facts && snapshot.status !== "running") lines.push(theme.bold(fitFact(facts, width, snapshot.blocker ?? snapshot.update ?? snapshot.verification ?? facts)));
@@ -461,7 +443,7 @@ export function formatTaskboardLines(
 	if ((state.viewMode === "full" || state.expanded) && budget >= 4) {
 		return width < 48 || budget < 8 ? smallPanel(state, width, budget, theme) : detailPanelLines(state, width, theme, budget);
 	}
-	return fit(compactLines(state, width, theme, rows), width).slice(0, rows < 20 ? 2 : 3);
+	return fit(compactLines(state, width, theme), width).slice(0, budget < 3 ? 2 : 3);
 }
 
 export class TaskboardWidget implements Component {
@@ -556,7 +538,7 @@ export function formatToolResultLines(
 	const done = doneCount(snapshot);
 	if (!expanded) {
 		if (width < 52) {
-			const progress = stepProgress(snapshot).replace(/^Step /, "");
+			const progress = stepCount(snapshot);
 			const summary = snapshot.status === "completed"
 				? snapshot.update ?? snapshot.verification ?? snapshot.title
 				: snapshot.blocker ?? currentStep(snapshot)?.text ?? snapshot.title;

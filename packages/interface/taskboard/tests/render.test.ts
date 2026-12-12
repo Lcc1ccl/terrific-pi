@@ -84,6 +84,15 @@ function assertFits(lines: string[], width: number): void {
 }
 
 describe("formatTaskboardLines", () => {
+	it("keeps only the disclosure, title and progress in the folded heading", () => {
+		const task = snapshot({ title: "Finder 剪切验收", phase: { goalId: "g", index: 1 } });
+		for (const width of [32, 48, 60, 80, 120]) {
+			const rows = formatTaskboardLines(state({ snapshot: task }), width, plainTheme);
+			assert.deepEqual(rows, [width < 48 ? "▸ Finder 剪切验收  阶段 1 · 2/4" : "▸ Finder 剪切验收  阶段 1 · 步骤 2/4 · 1m05s", "  Apply changes"]);
+			assertFits(rows, width);
+		}
+	});
+
 	it("keeps the decision ahead of a recent success and reserves space for the transcript", () => {
 		const blocked = state({
 			snapshot: snapshot({ status: "blocked", blocker: "请选择紧凑或详细视图" }),
@@ -91,9 +100,7 @@ describe("formatTaskboardLines", () => {
 		});
 		for (const width of [48, 60, 71, 72, 80, 120]) {
 			const rows = formatTaskboardLines(blocked, width, plainTheme);
-			assert.match(rows[0]!, /Blocked/);
-			assert.match(rows[1]!, /Need: 请选择紧凑或详细视图/);
-			assert.doesNotMatch(rows.join("\n"), /Latest tool finished/);
+			assert.deepEqual(rows, ["▸ Update reward configuration  步骤 2/4", "  请选择紧凑或详细视图"]);
 			const short = formatTaskboardLines({ ...blocked, expanded: true }, width, plainTheme, 16);
 			assert.ok(short.length <= 8);
 			assert.match(short.join("\n"), /Need: 请选择紧凑或详细视图/);
@@ -154,13 +161,12 @@ describe("formatTaskboardLines", () => {
 		assert.doesNotMatch(offExpanded, /bash private command/);
 	});
 
-	it("puts the goal, current step position, current task, and elapsed time on the first compact line", () => {
+	it("keeps the action on its own line even on a wide screen", () => {
 		const lines = formatTaskboardLines(state(), 120, plainTheme);
-		assert.match(lines[0] ?? "", /Update reward configuration.*Step 2\/4.*Apply changes.*1m05s/);
-		assert.doesNotMatch(lines.join("\n"), /✓ Inspect naming.*○ Validate workbook/);
-		assert.match(lines[1] ?? "", /Running 3 tools/);
-		assert.doesNotMatch(lines[1] ?? "", /Bonus_Config\.xlsx|\bbash\b/);
-		assert.match(lines[2] ?? "", /Update: Located the conflicting configuration/);
+		assert.deepEqual(lines, ["▸ Update reward configuration  步骤 2/4 · 1m05s", "  Apply changes"]);
+		const expanded = formatTaskboardLines(state({ expanded: true }), 120, plainTheme).join("\n");
+		assert.match(expanded, /Active: edit Bonus_Config\.xlsx/);
+		assert.match(expanded, /Update: Located the conflicting configuration/);
 	});
 
 	it("preserves the entire decision, action and inspect command before labels on short phones", () => {
@@ -188,7 +194,8 @@ describe("formatTaskboardLines", () => {
 		for (const width of [28, 32, 40, 48, 60, 80, 120]) for (const height of [14, 24]) {
 			const lines = formatTaskboardLines(task, width, plainTheme, height);
 			assertFits(lines, width);
-			if (width < 80) assert.match(lines[1]!, /复测并核对缺口/);
+			assert.equal(lines[1], "  复测并核对缺口");
+			assert.match(lines[0]!, /^▸ Folderit.*2\/3/);
 			if (width < 48) assert.doesNotMatch(lines.join(""), /Running|1m05s/);
 			const open = formatTaskboardLines({ ...task, expanded: true }, width, plainTheme, height);
 			assertFits(open, width);
@@ -206,8 +213,8 @@ describe("formatTaskboardLines", () => {
 			},
 		}), 60, plainTheme);
 		assert.ok(lines.length <= 3);
-		assert.match(lines[0] ?? "", /● 2\/4/);
-		assert.match(lines[1] ?? "", /1m05s/);
+		assert.match(lines[0]!, /步骤 2\/4 · 1m05s$/);
+		assert.equal(lines[1], "  Apply changes");
 		assertFits(lines, 60);
 	});
 
@@ -221,9 +228,9 @@ describe("formatTaskboardLines", () => {
 		for (const width of [32, 40, 52, 60]) {
 			const lines = formatTaskboardLines(state({ snapshot: task }), width, plainTheme);
 			assertFits(lines, width);
-			assert.match(lines[0]!, /Blocked 1\/1 · 移动终端进度验收/);
-			assert.match(lines[1]!, /等待用户确认后继续修复/);
-			assert.match(lines[2]!, /检查终端 👩🏽‍💻 Cafe\u0301/);
+			assert.match(lines[0]!, /^▸ 移动终端进度验收  (?:步骤 )?1\/1$/);
+			assert.equal(lines[1], "  等待用户确认后继续修复");
+			assert.equal(lines.length, 2);
 		}
 		assert.match(formatTaskboardLines(state({ snapshot: task, expanded: true }), 40, plainTheme)[0]!, /移动终端进度验收/);
 	});
@@ -232,11 +239,13 @@ describe("formatTaskboardLines", () => {
 		const detail = "已经通过窄终端的验收检查";
 		assert.equal(visibleWidth(detail), 24);
 		for (const field of ["update", "verification"] as const) {
-			const task = snapshot({ status: "completed", update: undefined, [field]: detail });
+			const steps = snapshot().steps.map(step => ({ ...step, status: "done" as const }));
+			const task = snapshot({ status: "completed", steps, update: undefined, [field]: detail });
 			const hud = state({ snapshot: task });
 			const lines = formatTaskboardLines(hud, 32, plainTheme);
 			assertFits(lines, 32);
-			assert.match(lines[2]!, new RegExp(detail));
+			assert.match(lines[0]!, /4\/4$/);
+			assert.equal(lines[1], `  ${detail}`);
 			assert.match(formatTaskboardLines(hud, 32, plainTheme, 14)[1]!, new RegExp(detail));
 		}
 	});
@@ -336,14 +345,14 @@ describe("formatTaskboardLines", () => {
 			snapshot: snapshot({ status: "waiting", update: "Waiting for continuation" }),
 			activity: { stage: "settled", activeTools: [] },
 		}), 80, plainTheme);
-		assert.match(waiting.join("\n"), /Waiting.*Step 2\/4/);
+		const heading = "▸ Update reward configuration  步骤 2/4";
+		assert.deepEqual(waiting, [heading, "  等待继续"]);
 
 		const blocked = formatTaskboardLines(state({
 			snapshot: snapshot({ status: "blocked", blocker: "Choose the target sheet" }),
 			activity: { stage: "settled", activeTools: [] },
 		}), 80, plainTheme);
-		assert.match(blocked.join("\n"), /! Blocked.*Step 2\/4/);
-		assert.match(blocked.join("\n"), /Need: Choose the target sheet/);
+		assert.deepEqual(blocked, [heading, "  Choose the target sheet"]);
 		const narrowBlocked = formatTaskboardLines(state({
 			snapshot: snapshot({ status: "blocked", blocker: "Choose the target sheet" }),
 			activity: { stage: "settled", activeTools: [] },
@@ -354,11 +363,24 @@ describe("formatTaskboardLines", () => {
 			snapshot: snapshot({ status: "interrupted", update: "Run stopped after an error" }),
 			activity: { stage: "settled", activeTools: [] },
 		}), 80, plainTheme);
-		assert.match(interrupted.join("\n"), /! Interrupted.*Step 2\/4/);
-		assert.match(interrupted.join("\n"), /Update: Run stopped after an error/);
+		assert.deepEqual(interrupted, [heading, "  已中断，运行出错"]);
 	});
 
-	it("shows recent success or failure when no tool remains active", () => {
+	it("preserves the decision or interruption when the goal pauses or hits its budget", () => {
+		for (const [status, label] of [["paused", "目标已暂停"], ["budget_limited", "目标预算用尽"]] as const) {
+			for (const task of [snapshot({ status: "blocked", blocker: "请确认是否覆盖同名文件" }), snapshot({ status: "interrupted", update: "Run interrupted" })]) {
+				const hud = state({ snapshot: { ...task, phase: { goalId: "g", index: 1 } }, goal: { id: "g", status } });
+				for (const width of [28, 80]) {
+					const lines = formatTaskboardLines(hud, width, plainTheme, 14);
+					assert.equal(lines[1]?.trim(), task.blocker ?? "已中断");
+					assert.equal(lines[2]?.trim(), label);
+					assertFits(lines, width);
+				}
+			}
+		}
+	});
+
+	it("keeps failures visible and omits routine tool success and stage text", () => {
 		const success = formatTaskboardLines(state({
 			activity: {
 				stage: "analyzing_results",
@@ -366,16 +388,21 @@ describe("formatTaskboardLines", () => {
 				recentOutcome: { toolName: "edit", label: "a.ts", isError: false, finishedAt: 1 },
 			},
 		}), 100, plainTheme).join("\n");
-		assert.match(success, /Latest tool finished/);
+		assert.equal(success, "▸ Update reward configuration  步骤 2/4 · 1m05s\n  Apply changes");
 
-		const failure = formatTaskboardLines(state({
+		const failure = state({
 			activity: {
 				stage: "analyzing_results",
 				activeTools: [],
 				recentOutcome: { toolName: "bash", label: "bash", isError: true, finishedAt: 1 },
 			},
-		}), 72, plainTheme).join("\n");
-		assert.match(failure, /Latest tool failed/);
+		});
+		for (const width of [28, 32, 40, 48, 60, 72, 80, 120]) for (const height of [14, 24]) {
+			const rows = formatTaskboardLines(failure, width, plainTheme, height);
+			assert.equal(rows[1]?.trim(), "Apply changes");
+			assert.equal(rows[2]?.trim(), "Latest tool failed");
+			assertFits(rows, width);
+		}
 	});
 
 	it("pins the detail panel in full mode", () => {

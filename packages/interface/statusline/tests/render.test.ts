@@ -58,6 +58,27 @@ const hudSnapshot: StatusSnapshot = {
 };
 
 describe("editor status projection", () => {
+	it("gives LINE0 titles the remaining cells and restores them after resizing", () => {
+		const value = config(lines({ line0: ["session", "path", "branch", "branchDiff"] }), { iconMode: "plain" });
+		const sessionName = "修复任务标题前的重复圆点与状态栏显示";
+		const built = buildWidgetSegments({ ...hudSnapshot, sessionName }, value);
+		const render = (width: number) => renderEditorStatus(built, value, TEST_THEME, width, truncateToWidth, visibleWidth);
+		const rest = " · /home/user/proj · main · +12 -3";
+		const full = sessionName + rest;
+		assert.equal(render(visibleWidth(full)), full);
+		assert.equal(render(visibleWidth(rest) + 21), sessionName.slice(0, 10) + "…" + rest);
+		assert.equal(render(120), full);
+		assert.equal(renderStatusLine(built, value, TEST_THEME, visibleWidth(full) + 2, truncateToWidth, visibleWidth, "line0")[0], `  ${full}`);
+	});
+
+	it("reuses spare narrow columns without splitting title graphemes or dropping the branch", () => {
+		const value = config(lines({ line0: ["session", "branch"] }), { iconMode: "plain", separator: "bar" });
+		const sessionName = "1234567890123456👩🏽‍💻e\u0301中文";
+		const built = buildWidgetSegments({ ...hudSnapshot, sessionName }, value);
+		const render = (width: number) => renderEditorStatus(built, value, TEST_THEME, width, truncateToWidth, visibleWidth);
+		assert.equal(render(27), "1234567890123456👩🏽‍💻e\u0301… │ main");
+		assert.equal(render(32), `${sessionName} │ main`);
+	});
 	it("uses arbitrary LINE0 order, separator, tones, and width priorities", () => {
 		const value = config(lines({
 			line0: ["tokens", "path", "model", "mode", "fast"],
@@ -167,7 +188,7 @@ describe("mobile field budgets", () => {
 		assert.match(line(80, "line0"), /abcde.*\+12 -3/);
 		assert.equal(line(32, "line1"), "Think · 编… · gpt6.2S · F");
 		assert.match(line(40, "line1"), /1m05s$/);
-		assert.match(line(80, "line1"), /gpt-6\.2-sol high.*TTFT.*TPS/);
+		assert.match(line(80, "line1"), /gpt-6\.2-sol high.*TTFT.*42\.5\/s/);
 		const optionalFree = buildWidgetSegments({ ...snapshot, progress: undefined, fast: undefined }, value);
 		assert.match(renderEditorStatus(optionalFree, value, TEST_THEME, 36, truncateToWidth, visibleWidth, "line1"), /TTFT 1\.2s/);
 		assert.match(footer(32), /C99% · H28\.6% · 13K\/3K$/);

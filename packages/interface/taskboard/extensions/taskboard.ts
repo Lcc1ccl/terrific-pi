@@ -61,10 +61,10 @@ function cloneSnapshot(snapshot: ProcessSnapshot): ProcessSnapshot {
 }
 
 function snapshotFingerprint(snapshot: ProcessSnapshot): string {
-	const { version, phase, title, status, update, blocker, verification, artifacts, startedAt, updatedAt } = snapshot;
+	const { version, phase, title, status, waitingForContinuation, update, blocker, verification, artifacts, startedAt, updatedAt } = snapshot;
 	// Legacy receipts predate the stable IDs assigned when the HUD restores a plan.
 	const steps = snapshot.steps.map(({ text, status }) => ({ text, status }));
-	return JSON.stringify({ version, phase, title, status, steps, update, blocker, verification, artifacts, startedAt, updatedAt });
+	return JSON.stringify({ version, phase, title, status, waitingForContinuation, steps, update, blocker, verification, artifacts, startedAt, updatedAt });
 }
 
 function taskboardSummary(state: PersistedTaskboardState): string {
@@ -148,7 +148,7 @@ function partialFromGit(snapshot: ProcessSnapshot, receipt: GitFinalizeReceipt, 
 		...snapshot,
 		status: "waiting",
 		steps: snapshot.steps.map((step, index) => index === active ? { ...step, status: "failed" as const } : { ...step }),
-		update: `Committed ${short}; push failed${pushError ? `: ${pushError}` : ""}`,
+		update: `推送失败，已提交 ${short}${pushError ? `，${pushError}` : ""}`.slice(0, 180).trimEnd(),
 		artifacts: gitArtifact(snapshot, receipt.commit),
 		updatedAt: now,
 	};

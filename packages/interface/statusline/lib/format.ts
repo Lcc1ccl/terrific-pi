@@ -239,7 +239,7 @@ export function formatPathContent(cwd: string, iconMode: IconMode = "emoji"): Se
 	return content(parts);
 }
 
-/** Fit saved session names to the same display budget as generated names. */
+/** Initial session budget before LINE0 returns any unused columns. */
 export const SESSION_NAME_MAX_COLUMNS = 16;
 
 export function formatSessionName(name: string, maxColumns = SESSION_NAME_MAX_COLUMNS): string {
@@ -542,8 +542,8 @@ export function formatRunMetric(
 	switch (id) {
 		case "runTps":
 			return content([
-				{ text: `${label(glyphs.speed, "TPS")} `, tone: "label" },
-				{ text: view.tps === null ? "?" : view.tps.toFixed(1), tone: view.tps === null ? "dim" : "active" },
+				...(resolved === "plain" ? [] : [{ text: `${glyphs.speed} `, tone: "icon" as const }]),
+				{ text: view.tps === null ? "?" : `${view.tps.toFixed(1)}/s`, tone: view.tps === null ? "muted" : "active" },
 			]);
 		case "runTtft":
 			return content([

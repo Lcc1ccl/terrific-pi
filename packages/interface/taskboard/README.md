@@ -29,7 +29,7 @@ The extension registers one model-facing tool, `process_update`. The model uses 
 
 Snapshots support:
 
-- `running`, `waiting`, `blocked`, and `completed`
+- `running`, `waiting`, `blocked`, and `completed`. Pi also marks unfinished tasks `interrupted` after cancellation or an error.
 - deterministic completion from a verified terminal `git_finalize` receipt: only when every prior step is done and the sole active final step is ready to commit
 - batch completion is accepted and atomically persists the final truthful snapshot
 - one to five outcome-oriented steps
@@ -44,7 +44,7 @@ Tool calls execute sequentially. Identity reconciliation, state transitions, and
 
 ## HUD
 
-The Widget key is `terrific-pi:taskboard`. In compact mode the current action has its own line below 80 columns or whenever the full summary would clip. Below 48 columns timing and background activity give way to the task. Blockers and waiting reasons take priority.
+The Widget key is `terrific-pi:taskboard`. The folded heading starts with `▸` and the title, followed by the optional phase, step count and current step time. The second line shows the current action, waiting reason, decision, verification or interruption. Below 48 columns the timer and step label disappear. The step count stays visible. Expand to see individual step markers and tool details.
 
 `taskboard.activityMode` controls runtime activity independently from task state. `taskboard.maxPanelLines` sets the full-panel budget from 8 through 20 (default `15`). Over-budget panels preserve the title/progress, current or failed steps, blocker, verification, and latest update before ordinary pending/done steps or runtime details; hidden rows receive a classified summary.
 
@@ -52,7 +52,7 @@ Click ▸ to expand and ▾ to collapse without changing the saved mode. Pi regu
 
 Existing `processView` config is read only when `taskboard` is absent; the next `/taskboard default <mode>` migrates it atomically:
 
-- `full` (default): show aggregate runtime activity in compact task views and detailed sanitized activity in expanded task views. Compact mode intentionally shows counts/outcomes rather than duplicating native tool-row labels.
+- `full` (default): show passive activity when there is no plan. Folded tasks show recent tool failures when room permits. Expand for active tools, recent outcomes and runtime details.
 - `task`: hide passive and collapsed runtime activity; expanded task panels still show it for inspection. Use it only when another stable activity surface is enabled.
 - `off`: hide runtime activity entirely while retaining task state.
 

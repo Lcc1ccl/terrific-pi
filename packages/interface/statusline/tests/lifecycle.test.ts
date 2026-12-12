@@ -400,7 +400,7 @@ describe("statusline migration lifecycle", () => {
 			const tuiCtx = app.makeCtx(cwd);
 			await app.emit("session_start", { type: "session_start", reason: "startup" }, tuiCtx);
 			await settledRun(app, app.makeCtx(cwd, mode));
-			assert.equal(app.notifications.filter((text) => text.includes("TPS")).length, 0, mode);
+			assert.equal(app.notifications.length, 0, mode);
 		}
 	});
 
@@ -420,11 +420,12 @@ describe("statusline migration lifecycle", () => {
 			await app.emit("turn_end", { type: "turn_end" }, ctx);
 			await app.emit("agent_end", { type: "agent_end", messages: [failed] }, ctx);
 			await app.emit("agent_settled", { type: "agent_settled" }, ctx);
-			assert.equal(app.notifications.filter((text) => text.includes("TPS")).length, 0, stopReason);
+			assert.equal(app.notifications.length, 0, stopReason);
 
 			await settledRun(app, ctx);
 			await app.emit("agent_settled", { type: "agent_settled" }, ctx);
-			assert.equal(app.notifications.filter((text) => text.includes("TPS")).length, 1, stopReason);
+			assert.equal(app.notifications.length, 1, stopReason);
+			assert.match(app.notifications[0]!, /\d+\.\d\/s · .*TTFT/, stopReason);
 		}
 	});
 

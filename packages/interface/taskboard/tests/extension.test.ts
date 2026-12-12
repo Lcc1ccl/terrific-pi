@@ -582,7 +582,8 @@ describe("taskboard registration and tool", () => {
 		const snapshot = latestSnapshot(harness.entries)!;
 		assert.equal(snapshot.status, "waiting");
 		assert.equal(snapshot.steps.at(-1)?.status, "failed");
-		assert.match(snapshot.update ?? "", /push failed: offline/);
+		assert.match(snapshot.update ?? "", /推送失败.*abcdef123456.*offline/);
+		assert.match(harness.currentWidget.render(28, 14)[1], /推送失败/);
 	});
 
 	it("blocks git finalize before the final process step is ready", async () => {
@@ -735,7 +736,7 @@ describe("Goal phases", () => {
 		assert.equal(accepted, 22);
 		const next = latestSnapshot(h.entries)!;
 		assert.notEqual(next.steps[0]!.id, first.details.steps[0].id);
-		assert.match(h.currentWidget.render(32).join(""), /第 2 阶段/);
+		assert.match(h.currentWidget.render(32).join(""), /阶段 2 · 2\/3/);
 		const restored = createHarness({ branch: h.entries });
 		await restored.emit("session_start");
 		await restored.command.handler("inspect", restored.ctx);
@@ -803,7 +804,7 @@ describe("Goal phases", () => {
 		h.entries.push(goal("active", "g2"));
 		await h.emit("message_end", { message: resume });
 		await execute(h, completedInput());
-		assert.match(h.currentWidget.render(40).join(""), /第 1 阶段/);
+		assert.match(h.currentWidget.render(40).join(""), /阶段 1 · 3\/3/);
 		h.entries.push({ type: "custom", customType: "pi-goal", data: { goal: null } });
 		await h.emit("message_end", { message: resume });
 		assert.equal(latestSnapshot(h.entries), undefined);
@@ -1298,7 +1299,21 @@ describe("commands and passive telemetry", () => {
 		assert.ok(harness.renderRequests > before);
 		assert.match(harness.currentWidget.render(100).join("\n"), /Running 1 tool/);
 		await harness.emit("tool_execution_end", { toolCallId: "read-1", toolName: "read", isError: false, result: { secret: true } });
-		assert.match(harness.currentWidget.render(100).join("\n"), /Latest tool finished/);
+		assert.equal(harness.currentWidget.render(100).join("\n"), "● Analyzing results");
+	});
+
+	it("distinguishes automatic waiting from explicit reasons without losing progress", async () => {
+		const h = createHarness();
+		await h.emit("session_start");
+		await execute(h, { ...runningInput(), update: "已复制 4 个文件" });
+		await h.emit("agent_settled");
+		assert.equal(h.currentWidget.render(32, 14)[1].trim(), "等待继续");
+		assert.equal(latestSnapshot(h.entries)?.update, "已复制 4 个文件");
+		const restored = createHarness({ branch: h.entries });
+		await restored.emit("session_start");
+		assert.equal(restored.currentWidget.render(32, 14)[1].trim(), "等待继续");
+		await execute(restored, { ...runningInput(), status: "waiting", update: "等待文件复制完成" });
+		assert.equal(restored.currentWidget.render(32, 14)[1].trim(), "等待文件复制完成");
 	});
 
 	it("pauses running telemetry and cleans UI state on shutdown", async () => {

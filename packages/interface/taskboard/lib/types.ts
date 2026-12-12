@@ -37,6 +37,8 @@ export interface ProcessSnapshot {
 	phase?: { goalId: string; index: number };
 	title: string;
 	status: ProcessStatus;
+	/** The run settled without an explicit waiting reason. Keep the last update for inspection. */
+	waitingForContinuation?: true;
 	steps: ProcessStep[];
 	update?: string;
 	blocker?: string;

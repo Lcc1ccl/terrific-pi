@@ -24,16 +24,13 @@ describe("title output", () => {
 		assert.equal(sanitizeTitle("unsafe\ttitle"), undefined);
 	});
 
-	test("hard-caps long titles for HUD-friendly storage", () => {
-		for (const [source, expected] of [
-			["Verify mobile terminal widths", "Verify mobile t…"],
-			["会话标题手机终端验收", "会话标题手机终…"],
-			["Pi 👩🏽‍💻 Cafe\u0301 宽终端验收", "Pi 👩🏽‍💻 Cafe\u0301 宽终…"],
-		]) {
-			const title = sanitizeTitle(source)!;
-			assert.equal(title, expected);
-			assert.ok(visibleWidth(title) <= TITLE_MAX_COLUMNS);
+	test("preserves complete generated titles beyond the old HUD budget", () => {
+		for (const source of ["Verify mobile terminal widths", "修复任务标题前的重复圆点", "Pi 👩🏽‍💻 Cafe\u0301 宽终端验收"]) {
+			assert.equal(sanitizeTitle(source), source);
 		}
+		const long = sanitizeTitle("标题".repeat(40))!;
+		assert.ok(visibleWidth(long) <= TITLE_MAX_COLUMNS);
+		assert.ok(long.endsWith("…"));
 	});
 });
 

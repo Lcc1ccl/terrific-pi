@@ -124,18 +124,19 @@ async function check(theme, scenario, mode) {
     assert.equal(active(), '1');
     report.focus.push({ theme, view, window: 'active -> inactive -> active' });
   };
+  const foldedDecision = /▸ Date format  步骤 2\/3 *\n +请选择日期格式/;
   const checkSizes = async view => {
     for (const [width, height] of sizes) {
       tmux('resize-window', '-t', 'gate', '-x', String(width), '-y', String(height));
       await delay(180);
-      const pane = await wait(view === 'review' ? /╭ Changes.*╮[^]*╰─+╯/ : /Need: 请选择日期格式/);
+      const pane = await wait(view === 'review' ? /╭ Changes.*╮[^]*╰─+╯/ : foldedDecision);
       const rows = pane.trimEnd().split('\n');
       assert.ok(rows.length <= height && rows.every(row => visibleWidth(row) <= width), pane);
       if (view === 'review') {
         assert.match(pane, /╭ Changes.*╮[^]*╰─+╯/);
         assert.match(pane, /Reported: 12 tests passed/);
       } else {
-        assert.match(pane, /! Blocked/);
+        assert.doesNotMatch(pane, /! Blocked|Need: 请选择日期格式|Latest tool finished/);
         assert.equal(pane.split('请选择日期格式').length - 1, 1, pane);
         assert.match(pane, /Read failed.*date.ts.*ENOENT/);
         assert.match(pane, /Calendar ready for review/);
@@ -166,11 +167,11 @@ async function check(theme, scenario, mode) {
       assert.match(initial, /摘要.*3 分块/);
       assert.doesNotMatch(initial, /Expanded receipt only|unknown|✓ Done/);
       checkFocus(scenario);
-      for (const width of [28, 32, 40, 48, 60, 80, 120]) for (const height of [14, 24]) {
+      for (const width of [28, 32, 40, 48, 60, 72, 80, 120]) for (const height of [14, 24]) {
         tmux('resize-window', '-t', 'gate', '-x', String(width), '-y', String(height));
         await delay(180);
         const folded = await wait(reason);
-        assert.match(folded, /▸/);
+        assert.match(folded, first ? /▸ Folderit.*阶段 1 · (?:步骤 )?5\/5/ : /▸ 暂存架与附件  阶段 2 · (?:步骤 )?2\/5/);
         assert.doesNotMatch(folded, /NaN/);
         assert.doesNotMatch(folded, /✓ Done/);
         if (width <= 32 && height === 14 && !first) shot('continued-folded', width, height);
@@ -203,10 +204,10 @@ async function check(theme, scenario, mode) {
       await wait(/▾ Taskboard/, true);
       if (first && process.env.PI_GATE_GOAL) {
         key('/goal pause', 'Enter');
-        await wait(/▸ 目标已暂停/);
+        await wait(/目标已暂停/);
         key('/goal clear', 'Enter');
-        await wait(/▸ 目标已暂停/, true);
-        assert.doesNotMatch(screen(), /▸ 目标继续/);
+        await wait(/目标已暂停/, true);
+        assert.doesNotMatch(screen(), /目标继续/);
         report.idleGoal = [...(report.idleGoal ?? []), theme];
       }
       return;
@@ -245,7 +246,7 @@ async function check(theme, scenario, mode) {
     if (!empty) {
       assert.match(screen(), /formatDate.*2 files.*test/);
       assert.match(screen(), /Read failed.*date.ts/);
-      assert.match(screen(), /Need: 请选择日期格式/);
+      assert.match(screen(), foldedDecision);
       assert.match(screen(), /\/changes/);
       checkFocus('transcript');
       await checkSizes('transcript');
@@ -298,7 +299,7 @@ async function check(theme, scenario, mode) {
       assert.ok(history.some(marker => expanded.includes(marker)), `${history}\n${expanded}`);
       assert.doesNotMatch(screen(), /Calendar ready/);
       click('▾');
-      await wait(/Need: 请选择日期格式/);
+      await wait(foldedDecision);
       await wait(/Taskboard.*Blocked/, true);
       assert.deepEqual(screen().match(/Line 1\d\d/g), history);
       key('PageDown');
@@ -355,7 +356,7 @@ function decode(shot) {
       }
       const measure = /^(phase|continued)/.test(shot.view) ? /▸|▾|联网研究|摘要|附件|本阶段|目标继续|首轮检查|✓ |○ |● |taskboard inspect/.test(text) :
         isReview ? (review >= 0 && x > review && x < shot.width - 2 && text.includes(' │')) :
-        /Search formatDate|src\/clock.ts · src|Read failed|date-picker|Need:|! Blocked|Files 28 changed|✗ Edit:|Could not find the exact text/.test(text) || part === 'Blocked';
+        /Search formatDate|src\/clock.ts · src|Read failed|date-picker|▸ Date format|请选择日期格式|Files 28 changed|✗ Edit:|Could not find the exact text/.test(text);
       const a = luminance(fg), b = luminance(bg);
       const ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
       if (measure && /[\p{L}\d]/u.test(part)) minimum = Math.min(minimum, ratio);

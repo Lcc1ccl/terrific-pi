@@ -5,7 +5,7 @@ Task-scoped auxiliary model runtime for Pi. It runs bounded side calls without c
 ## Capabilities
 
 - Native Pi compaction through `session_before_compact`
-- First-settled-turn session title generation (detached so it does not delay idle)
+- First-settled-turn session title generation (detached so it does not delay idle). The prompt targets 12–16 columns. Storage keeps up to 64 columns so the statusline can fit the title to the current window.
 - `aux_summarize` for explicit text or the latest text tool result
 - `web_research` through the public `pi-subagents` delegation v1 contract
 - `git_finalize` for already staged changes, with exact confirmation and optional normal push

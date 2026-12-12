@@ -3,6 +3,7 @@ import {
 	MIN_WIDGET_SPACING,
 	WIDGET_SEPARATOR_GLYPHS,
 } from "./config.ts";
+import { formatSessionName } from "./format.ts";
 import type {
 	Accent,
 	SegmentPart,
@@ -389,6 +390,14 @@ function renderSingleLine(
 ): string {
 	const fitted = fitNarrowLine(segments, lineId, width, config, indent, truncate, measure)
 		?? fitSegmentsToWidth(segments, config, theme, width, measure, indent);
+	const session = lineId === "line0" ? fitted.find((item) => item.id === "session") : undefined;
+	if (session?.fullText && session.text !== session.fullText) {
+		const spare = width - measure(colorizeSegments(fitted, config, theme, indent));
+		if (spare > 0) {
+			const text = formatSessionName(session.fullText, measure(session.text) + spare);
+			fitted[fitted.indexOf(session)] = { ...session, text, parts: [{ text, tone: "muted" }] };
+		}
+	}
 	const separatorEllipsis = colorizeText(theme, "dim", "…", "dim");
 	const line = colorizeSegments(fitted, config, theme, indent);
 	return truncate(line, Math.max(1, width), separatorEllipsis);
