@@ -92,6 +92,16 @@ test("presentation hydration prefers Pi's compaction-aware entries", async () =>
 	assert.equal(calls, 1);
 });
 
+test("/changes opens a read-only overlay without appending session entries", async () => {
+	const harness = createHarness();
+	let overlay = false;
+	Object.assign(harness.ctx.ui, { custom: async (_factory: unknown, options: { overlay: boolean }) => { overlay = options.overlay; } });
+	await harness.commands.get("changes").handler("", harness.ctx);
+	assert.ok(overlay);
+	assert.deepEqual(harness.entries, []);
+	await harness.emit("session_shutdown");
+});
+
 test("presentation appends UI-only system events without owning built-in execution tools", async () => {
 	const agentDir = mkdtempSync(join(tmpdir(), "presentation-extension-"));
 	const previous = process.env.PI_CODING_AGENT_DIR;

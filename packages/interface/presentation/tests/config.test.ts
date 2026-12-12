@@ -29,6 +29,9 @@ test("presentation config enables the OMP profile, user messages, and compact to
 	const path = join(dir, "terrific.json");
 	try {
 		assert.equal(loadPresentationConfig(dir).config.style, "omp");
+		assert.equal(loadPresentationConfig(dir).config.exploration, "summary");
+		assert.ok(updatePresentationConfig(dir, { exploration: "preview" }).ok);
+		assert.equal(loadPresentationConfig(dir).config.exploration, "preview");
 		assert.equal(loadPresentationConfig(dir).config.userMessageBox, true);
 		assert.equal(loadPresentationConfig(dir).config.compactTools, true);
 		assert.equal(loadPresentationConfig(dir).config.maxExpandedArtifacts, 16);

@@ -20,12 +20,15 @@ The default `omp` style changes transcript projection only:
 
 - When `userMessageBox` is enabled, user messages use a complete heavy-line, bold accent-colored frame (`┏━┓`, `┃`, `┗━┛`) with a `❯ You` title. Pi still renders the Markdown at the inset width; only outer padding is replaced by the frame. Internal blank lines, native background and OSC 133/633 prompt zones are preserved. Disabling the setting restores the native shaded band.
 - Hidden thinking uses the OMP starburst pulse only while the assistant stream currently ends in thinking. Real streamed usage may add token count and rolling speed; final history removes the pulse, speed, hidden-thinking placeholder, and Pi's leading assistant spacer. Final assistant Markdown remains Pi-native.
-- Consecutive reads render as a path tree. Search, list, Bash, edit/write, and generic tools use bounded state blocks with privacy filtering before truncation. `process_update` remains native.
+- Successful runs of `read`, `grep`, `find` and `ls` take at most two rows per group: the first search term, counts, and representative paths. Failures keep a separate target and error. Writes, Bash, other tools, registered Skill loads and turn boundaries break grouping. `/presentation exploration preview` restores read trees and bounded search/list previews.
+- Bash, edit/write and generic tools keep bounded state blocks with privacy filtering before truncation. `process_update`, `subagent` and `subagent_wait` remain native.
 - `Ctrl+O` (or the configured `app.tools.expand` binding) always restores Pi's native tool call/result view. OMP artifact anchors keep the collapsed tool block plus one request-level net file receipt; expanded output is native-only.
 
 The `classic` style preserves the earlier presentation behavior: framed user messages, single-line compact Bash/tool states, and combined read/search/list exploration summaries. Switching styles is dynamic and does not rewrite session history.
 
 Successful file changes remain one request-scoped net receipt projected onto the final contributing native tool row. Durable v2 receipts retain full-set counts and diff totals but persist at most 100 file rows and 64 KiB; omitted rows are reported explicitly. Known read-only and control tools never receive file-change receipts; unknown custom tools remain eligible because Pi exposes no mutation metadata. Orphan historical anchors are ignored, and resume/tree hydration follows Pi's compaction-aware transcript entries. Exact registered Skill reads keep their `Skill(name)` identity. Legacy projection entries remain hidden so restored sessions do not duplicate native history.
+
+`/changes` opens the latest request's receipt on the active branch. It identifies pre-existing edits, missing Git comparisons, unavailable counts and omitted files. Taskboard checks and unfinished steps are **reported** evidence recorded after the last change, not newly executed tests. A new user request starts empty. The panel reads session metadata only; it cannot reconstruct a net patch or show branch totals. Use Up/Down or PageUp/PageDown to scroll, and Escape to return to the editor (Pi's configured selection keys apply).
 
 Compatibility patches are all-or-nothing for `AssistantMessageComponent.prototype.render`, `UserMessageComponent.prototype.render`, and `ToolExecutionComponent.prototype.render`. Any Pi version with the required component constructors and methods is accepted; missing exports or methods fall back to native output with one warning. Patch ownership remains reference-counted and compare-and-swap on unload.
 
@@ -40,6 +43,7 @@ Configuration shares `$PI_CODING_AGENT_DIR/terrific.json` (normally `~/.pi/agent
   "presentation": {
     "enabled": true,
     "style": "omp",
+    "exploration": "summary",
     "workspace": true,
     "systemEvents": true,
     "artifacts": true,
@@ -62,6 +66,8 @@ Malformed JSON fails closed for this extension and is reported once. `/presentat
 /presentation status          # effective config and integration state
 /presentation on|off          # master display switch
 /presentation style omp|classic
+/presentation exploration summary|preview  # OMP compact tools only
+/changes                       # read-only receipt and reported verification
 /presentation workspace on|off # workspace entry
 /presentation system on|off    # system event entries
 /presentation user on|off      # user-message frame

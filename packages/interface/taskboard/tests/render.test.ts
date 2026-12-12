@@ -83,6 +83,28 @@ function assertFits(lines: string[], width: number): void {
 }
 
 describe("formatTaskboardLines", () => {
+	it("keeps the decision ahead of a recent success and reserves space for the transcript", () => {
+		const blocked = state({
+			snapshot: snapshot({ status: "blocked", blocker: "请选择紧凑或详细视图" }),
+			activity: { stage: "settled", activeTools: [], recentOutcome: { toolName: "read", label: "src/a.ts", isError: false, finishedAt: NOW } },
+		});
+		for (const width of [48, 60, 71, 72, 80, 120]) {
+			const rows = formatTaskboardLines(blocked, width, plainTheme);
+			assert.match(rows[0]!, /Blocked/);
+			assert.match(rows[1]!, /Need: 请选择紧凑或详细视图/);
+			assert.doesNotMatch(rows.join("\n"), /Latest tool finished/);
+			const short = formatTaskboardLines({ ...blocked, expanded: true }, width, plainTheme, 16);
+			assert.ok(short.length <= 8);
+			assert.match(short.join("\n"), /Need: 请选择紧凑或详细视图/);
+			assertFits(short, width);
+		}
+	});
+
+	it("gives a waiting reason priority over routine activity in a two-line HUD", () => {
+		const paused = state({ snapshot: snapshot({ status: "waiting", update: "Waiting for CI" }) });
+		assert.match(formatTaskboardLines(paused, 60, plainTheme)[1]!, /Waiting for CI/);
+	});
+
 	it("never exceeds target widths or compact line limits", () => {
 		for (const width of [40, 60, 72, 80, 100, 120]) {
 			const lines = formatTaskboardLines(state(), width, plainTheme);

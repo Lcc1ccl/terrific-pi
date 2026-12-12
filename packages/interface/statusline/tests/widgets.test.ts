@@ -220,6 +220,7 @@ describe("buildWidgetSegments", () => {
 			["Working", "active"],
 			["Thinking", "thinkingHigh"],
 			["Waiting", "muted"],
+			["Blocked", "warn"],
 		] as const) {
 			const [state] = buildWidgetSegments(
 				{ ...baseSnapshot, runState },
@@ -376,7 +377,9 @@ describe("runStateForAssistantEvent", () => {
 
 	it("uses taskboard waiting state with process compatibility fallback", () => {
 		assert.equal(resolveRunState("Ready", new Map([[TASKBOARD_STATUS_KEY, "waiting"]])), "Waiting");
-		assert.equal(resolveRunState("Ready", new Map([[PROCESS_STATUS_KEY, "blocked"]])), "Waiting");
+		assert.equal(resolveRunState("Ready", new Map([[PROCESS_STATUS_KEY, "blocked"]])), "Blocked");
+		assert.equal(resolveRunState("Ready", new Map([[TASKBOARD_STATUS_KEY, "blocked"]])), "Blocked");
+		assert.equal(resolveRunState("Working", new Map([[TASKBOARD_STATUS_KEY, "blocked"]])), "Working");
 		assert.equal(resolveRunState("Thinking", new Map([[TASKBOARD_STATUS_KEY, "waiting"]])), "Thinking");
 		assert.equal(resolveRunState("Ready", new Map([[TASKBOARD_STATUS_KEY, "running"]])), "Ready");
 		assert.equal(

@@ -92,6 +92,7 @@ export interface PresentationConfig {
 	enabled: boolean;
 	/** Selects the existing compact renderer or the OMP-inspired transcript profile. */
 	style: "classic" | "omp";
+	exploration: "summary" | "preview";
 	workspace: boolean;
 	systemEvents: boolean;
 	artifacts: boolean;

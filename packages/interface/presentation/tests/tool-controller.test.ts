@@ -29,8 +29,147 @@ function instance(
 	};
 }
 
+test("OMP keeps failed targets distinct across concurrent reads and history, even without color", () => {
+	const controller = createToolRenderController({
+		isEnabled: () => true, isOmpStyleEnabled: () => true, getTheme: () => undefined, now: () => 500,
+	});
+	const cells = Array.from({ length: 10 }, (_, index) => instance(`read-${index}`, "read", {
+		path: `src/${"长目录/".repeat(8)}file-${index + 1}.ts`,
+	}, { content: [{ type: "text", text: "ENOENT token=private-value" }], isError: index === 6 || index === 7 }));
+	try {
+		for (const cell of cells) controller.start(cell);
+		for (const cell of [...cells].reverse()) controller.end({ ...cell, isError: cell.result!.isError });
+		for (const restored of [false, true]) {
+			if (restored) controller.hydrate([
+				{ type: "message", message: { role: "assistant", content: cells.map(cell => ({ type: "toolCall", id: cell.toolCallId, name: "read", arguments: cell.args })) } },
+				...cells.map(cell => ({ type: "message", message: { role: "toolResult", toolCallId: cell.toolCallId, toolName: "read", ...cell.result } })),
+			], "/workspace/project");
+			for (const width of [48, 60, 71, 72, 80, 120]) {
+				const lines = cells.flatMap(cell => controller.render(cell, width, () => ["native"]));
+				assert.ok(lines.every(line => visibleWidth(line) <= width));
+				for (const n of [7, 8]) assert.ok(lines.some(line => line.includes(`file-${n}.ts`) && line.includes("failed")), lines.join("\n"));
+				assert.doesNotMatch(lines.join("\n"), /private-value/);
+			}
+		}
+	} finally { controller.dispose(); }
+});
+
+test("a final component result alone can expose failures across all compact profiles", () => {
+	for (const profile of ["summary", "preview", "classic"]) {
+		const controller = createToolRenderController({
+			isEnabled: () => true, isOmpStyleEnabled: () => profile !== "classic", isExplorationSummaryEnabled: () => profile === "summary",
+			getTheme: () => undefined, now: () => 500,
+		});
+		const cells = ["first.ts", "broken.ts", "last.ts"].map(path => instance(path, "read", { path },
+			{ content: [{ type: "text", text: "ENOENT" }], isError: path === "broken.ts" }));
+		try {
+			for (const cell of cells) controller.start(cell);
+			const text = cells.flatMap(cell => controller.render(cell, 48, () => ["native"])).join("\n");
+			assert.match(text, /failed.*broken.ts.*ENOENT/, profile);
+		} finally { controller.dispose(); }
+	}
+});
+
+test("failed reads with shared directory or filename suffixes remain distinguishable live and on replay", () => {
+	const controller = createToolRenderController({
+		isEnabled: () => true, isOmpStyleEnabled: () => true, getTheme: () => undefined, now: () => 500,
+	});
+	const paths = ["packages/a/src/components/calendar/index.ts", "packages/b/src/components/calendar/index.ts",
+		"src/start-date-picker.component.spec.ts", "src/end-date-picker.component.spec.ts", "other-date-picker.component.spec.ts"];
+	const cells = paths.map(path => instance(path, "read", { path },
+		{ content: [{ type: "text", text: "ENOENT" }], isError: true }));
+	try {
+		for (const cell of cells) controller.start(cell);
+		for (const cell of cells) controller.end({ ...cell, isError: true });
+		for (const restored of [false, true]) {
+			if (restored) controller.hydrate([
+				{ type: "message", message: { role: "assistant", content: cells.map(cell => ({ type: "toolCall", id: cell.toolCallId, name: "read", arguments: cell.args })) } },
+				...cells.map(cell => ({ type: "message", message: { role: "toolResult", toolCallId: cell.toolCallId, toolName: "read", ...cell.result } })),
+			], "/workspace/project");
+			for (const width of [48, 60, 71, 72, 80]) {
+				for (const cell of cells) {
+					const lines = controller.render(cell, width, () => ["native"]);
+					assert.ok(lines.every(line => visibleWidth(line) <= width));
+					assert.match(lines[0]!, /failed.*ENOENT/);
+					if (cell.toolCallId.startsWith("packages/")) {
+						assert.match(lines[0]!, /index.ts/);
+						assert.ok(lines.join("\n").includes(cell.toolCallId.slice(0, 11)), lines.join("\n"));
+					} else assert.ok(lines.join("\n").includes(cell.toolCallId.split("/").at(-1)!), lines.join("\n"));
+				}
+			}
+		}
+	} finally { controller.dispose(); }
+});
+
+test("OMP keeps distinguishing directories when two long targets have identical tails", () => {
+	const controller = createToolRenderController({
+		isEnabled: () => true, isOmpStyleEnabled: () => true, getTheme: () => undefined, now: () => 500,
+	});
+	const cells = ["web", "app"].map(id => instance(id, "read", { path: `packages/${id}/src/common/components/index.ts` }, { content: [], isError: false }));
+	try {
+		for (const cell of cells) { controller.start(cell); controller.end({ ...cell, isError: false }); }
+		const lines = cells.flatMap(cell => controller.render(cell, 48, () => ["native"]));
+		assert.ok(lines.every(line => visibleWidth(line) <= 48));
+		assert.match(lines[1]!, /web.*index.ts.*app.*index.ts/);
+	} finally { controller.dispose(); }
+});
+
+test("OMP summarizes successful exploration in two rows with targets, optional previews and native expansion", () => {
+	let summary = true;
+	const controller = createToolRenderController({
+		isEnabled: () => true, isOmpStyleEnabled: () => true, isExplorationSummaryEnabled: () => summary,
+		getTheme: () => undefined, now: () => 500,
+	});
+	const result = { content: [{ type: "text", text: "first match\nsecond match" }], isError: false };
+	const cells = [
+		instance("a", "grep", { pattern: "formatDate", path: "src" }, result),
+		instance("b", "read", { path: "src/clock.ts" }, result),
+		instance("c", "read", { path: "src/calendar.ts" }, result),
+		instance("d", "ls", { path: "test" }, result),
+	];
+	const render = (width = 80) => cells.flatMap(cell => controller.render(cell, width, () => ["native"]));
+	try {
+		for (const cell of cells) {
+			controller.start(cell);
+			controller.end({ ...cell, isError: false });
+		}
+		const lines = render();
+		assert.equal(lines.length, 2);
+		assert.match(lines[0]!, /formatDate.*2 files.*test/);
+		assert.match(lines[1]!, /src\/clock.ts.*src\/calendar.ts/);
+		for (const width of [1, 12, 40, 48, 71, 72, 120]) assert.ok(render(width).every(line => visibleWidth(line) <= width));
+		summary = false;
+		assert.equal(render().length, 14);
+		assert.match(render().join("\n"), /first match/);
+		summary = true;
+		for (const cell of cells) cell.expanded = true;
+		assert.deepEqual(render(), cells.map(() => "native"));
+	} finally { controller.dispose(); }
+});
+
+test("OMP summary keeps same-name targets distinct, redacts patterns, and respects boundaries", () => {
+	const controller = createToolRenderController({
+		isEnabled: () => true, isOmpStyleEnabled: () => true, getTheme: () => undefined, now: () => 500,
+	});
+	const result = { content: [{ type: "text", text: "raw output" }], isError: false };
+	const cells = [
+		instance("1", "grep", { pattern: "token=hidden", path: "src" }, result),
+		instance("2", "read", { path: "packages/a/index.ts" }, result),
+		instance("3", "read", { path: "packages/b/index.ts" }, result),
+		instance("4", "bash", { command: "ls" }, result),
+		instance("5", "read", { path: "test/foo.ts" }, result),
+	];
+	try {
+		for (const cell of cells) { controller.start(cell); controller.end({ ...cell, isError: false }); }
+		const text = cells.flatMap(cell => controller.render(cell, 48, () => ["native"])).join("\n");
+		assert.doesNotMatch(text, /hidden/);
+		assert.match(text, /<redacted>.*a\/index.ts.*b\/index.ts.*Bash.*foo.ts/s);
+	} finally { controller.dispose(); }
+});
+
 test("OMP read episodes render a path tree instead of one Explored summary", () => {
 	const controller = createToolRenderController({
+		isExplorationSummaryEnabled: () => false,
 		isEnabled: () => true,
 		isOmpStyleEnabled: () => true,
 		getTheme: () => theme,
@@ -56,6 +195,7 @@ test("OMP read episodes render a path tree instead of one Explored summary", () 
 
 test("OMP read trees keep the first and latest paths within a fixed row budget", () => {
 	const controller = createToolRenderController({
+		isExplorationSummaryEnabled: () => false,
 		isEnabled: () => true,
 		isOmpStyleEnabled: () => true,
 		getTheme: () => theme,
@@ -88,6 +228,7 @@ test("OMP search renders a bounded match block with result metadata", () => {
 		bold(text: string) { return text; },
 	};
 	const controller = createToolRenderController({
+		isExplorationSummaryEnabled: () => false,
 		isEnabled: () => true,
 		isOmpStyleEnabled: () => true,
 		getTheme: () => plainTheme,
@@ -118,6 +259,7 @@ test("OMP search renders a bounded match block with result metadata", () => {
 
 test("OMP search redacts pattern secrets and absolute preview paths before truncation", () => {
 	const controller = createToolRenderController({
+		isExplorationSummaryEnabled: () => false,
 		isEnabled: () => true,
 		isOmpStyleEnabled: () => true,
 		getTheme: () => theme,
@@ -298,6 +440,7 @@ test("OMP tool blocks stay physically bounded across narrow widths and long toke
 test("runtime profile switching restores the classic exploration episode without rehydration", () => {
 	let omp = true;
 	const controller = createToolRenderController({
+		isExplorationSummaryEnabled: () => false,
 		isEnabled: () => true,
 		isOmpStyleEnabled: () => omp,
 		getTheme: () => theme,
@@ -489,7 +632,7 @@ test("failed compact rows redact credential URLs and absolute paths before trunc
 			const lines = controller.render(read, width, () => ["native read"]);
 			const output = lines.join("\n");
 			assert.ok(lines.every((line) => visibleWidth(line) <= width));
-			assert.match(output, /Read · failed · ENOENT/);
+			assert.match(output, /Read failed · src\/missing\.ts · ENOENT/);
 			assert.doesNotMatch(output, /alice|hunter2|credential-value|\/home\//);
 			assert.doesNotMatch(output, /to expand/);
 		}

@@ -9,6 +9,7 @@ import {
 	updatePresentationConfig,
 } from "../lib/config.ts";
 import { renderSystemEntry } from "../lib/render.ts";
+import { requestReview, reviewPanel } from "../lib/review.ts";
 import { selectMenu } from "../lib/select-menu.ts";
 import {
 	EntryDeduper,
@@ -64,6 +65,7 @@ export default function presentation(pi: ExtensionAPI): void {
 		isUserMessageBoxEnabled: () => config.enabled && config.userMessageBox,
 		isCompactToolsEnabled: compactToolsActive,
 		isOmpStyleEnabled: ompStyleActive,
+		isExplorationSummaryEnabled: () => config.exploration === "summary",
 		isArtifactProjectionEnabled: () => config.enabled && config.artifacts,
 		getTheme: () => latestContext?.ui.theme,
 		resolveSkillName,
@@ -114,7 +116,7 @@ export default function presentation(pi: ExtensionAPI): void {
 		const toolMode = compactToolsActive() ? "compatibility renderer active" : "native rows";
 		return [
 			`Presentation: ${config.enabled ? "on" : "off"}`,
-			`style=${config.style} workspace=${config.workspace ? "on" : "off"} system=${config.systemEvents ? "on" : "off"} user=${config.style === "omp" ? "native-band" : config.userMessageBox ? "box" : "native"} artifacts=${config.artifacts ? "on" : "off"} tools=${config.compactTools ? "compact" : "native"} expanded=${config.maxExpandedArtifacts}`,
+			`style=${config.style} exploration=${config.exploration} workspace=${config.workspace ? "on" : "off"} system=${config.systemEvents ? "on" : "off"} user=${config.userMessageBox ? "box" : "native"} artifacts=${config.artifacts ? "on" : "off"} tools=${config.compactTools ? "compact" : "native"} expanded=${config.maxExpandedArtifacts}`,
 			`integration: tools=${toolMode} taskboard=${taskboard ? "available" : "missing"}`,
 		].join("\n");
 	};
@@ -143,6 +145,7 @@ export default function presentation(pi: ExtensionAPI): void {
 			].join("\n"), [
 				`Presentation: ${config.enabled ? "on" : "off"}`,
 				`Transcript style: ${config.style}`,
+				...(config.style === "omp" && config.compactTools ? [`Exploration: ${config.exploration}`] : []),
 				`Workspace entry: ${config.workspace ? "on" : "off"}`,
 				`System entries: ${config.systemEvents ? "on" : "off"}`,
 				`User message box: ${config.userMessageBox ? "on" : "off"}`,
@@ -159,6 +162,9 @@ export default function presentation(pi: ExtensionAPI): void {
 			} else if (choice.startsWith("Transcript style:")) {
 				const style = config.style === "omp" ? "classic" : "omp";
 				persistConfig(ctx, { style }, `Transcript style: ${style}`);
+			} else if (choice.startsWith("Exploration:")) {
+				const exploration = config.exploration === "summary" ? "preview" : "summary";
+				persistConfig(ctx, { exploration }, `Exploration: ${exploration}`);
 			} else if (choice.startsWith("Workspace entry:")) {
 				persistConfig(ctx, { workspace: !config.workspace }, `Workspace entry ${config.workspace ? "off" : "on"}`);
 			} else if (choice.startsWith("System entries:")) {
@@ -236,10 +242,24 @@ export default function presentation(pi: ExtensionAPI): void {
 	// Legacy semantic entries duplicate the original tool call/result history.
 	pi.registerEntryRenderer(PRESENTATION_TOOL_ENTRY_TYPE, () => undefined);
 
+	pi.registerCommand("changes", {
+		description: "Review this request's net changes and reported checks",
+		handler: async (_args, ctx) => {
+			reloadConfig(ctx);
+			const rows = config.enabled && config.artifacts
+				? requestReview(ctx.sessionManager.getBranch()) : ["File receipts disabled"];
+			if (ctx.mode !== "tui") return report(ctx, rows.join("\n"));
+			await ctx.ui.custom<void>((tui, theme, bindings, done) => reviewPanel(
+				rows, () => tui.terminal.rows, theme, (data, key) => bindings.matches(data, key),
+				() => tui.requestRender(), () => done(),
+			), { overlay: true, overlayOptions: { anchor: "center", width: "94%", margin: 1 } });
+		},
+	});
+
 	pi.registerCommand("presentation", {
 		description: "Configure low-noise transcript presentation",
 		getArgumentCompletions(prefix) {
-			return ["config", "on", "off", "status", "reset", "style omp", "style classic", "workspace on", "workspace off", "system on", "system off", "user on", "user off", "tools on", "tools off", "artifacts on", "artifacts off"]
+			return ["config", "on", "off", "status", "reset", "style omp", "style classic", "exploration summary", "exploration preview", "workspace on", "workspace off", "system on", "system off", "user on", "user off", "tools on", "tools off", "artifacts on", "artifacts off"]
 				.filter((value) => value.startsWith(prefix.trim().toLowerCase()))
 				.map((value) => ({ value, label: value }));
 		},
@@ -258,6 +278,8 @@ export default function presentation(pi: ExtensionAPI): void {
 				: action === "off" ? { enabled: false }
 				: action === "style omp" ? { style: "omp" as const }
 				: action === "style classic" ? { style: "classic" as const }
+				: action === "exploration summary" ? { exploration: "summary" as const }
+				: action === "exploration preview" ? { exploration: "preview" as const }
 				: action === "workspace on" ? { workspace: true }
 				: action === "workspace off" ? { workspace: false }
 				: action === "system on" ? { systemEvents: true }
@@ -271,7 +293,7 @@ export default function presentation(pi: ExtensionAPI): void {
 				: action === "reset" ? DEFAULT_PRESENTATION_CONFIG
 				: undefined;
 			if (!patch) {
-				report(ctx, "Usage: /presentation [config|status|reset|on|off|style omp|style classic|workspace on|workspace off|system on|system off|user on|user off|tools on|tools off|artifacts on|artifacts off]", "error");
+				report(ctx, "Usage: /presentation [config|status|reset|on|off|style omp|style classic|exploration summary|exploration preview|workspace on|workspace off|system on|system off|user on|user off|tools on|tools off|artifacts on|artifacts off]", "error");
 				return;
 			}
 			persistConfig(ctx, patch, "Presentation configuration updated");

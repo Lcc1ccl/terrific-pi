@@ -271,7 +271,7 @@ export default function taskboard(pi: ExtensionAPI, platform: NodeJS.Platform = 
 					requestWidgetRender = render;
 					const widget = new TaskboardWidget(renderState, theme);
 					return {
-						render: (width: number) => widget.render(width),
+						render: (width: number) => widget.render(width, tui.terminal?.rows),
 						invalidate: () => widget.invalidate(),
 						dispose: () => {
 							if (requestWidgetRender === render) requestWidgetRender = undefined;
