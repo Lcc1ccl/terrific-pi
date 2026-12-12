@@ -4,6 +4,7 @@ import { describe, test } from "node:test";
 import {
 	buildResearchRequest,
 	delegateResearch,
+	researchUrls,
 	validateResearchOutput,
 	type DelegationEventBus,
 } from "../lib/delegation.ts";
@@ -41,7 +42,7 @@ describe("web research delegation", () => {
 		assert.equal(request.context, "fresh");
 		assert.equal(request.skill, false);
 		assert.deepEqual(request.toolBudget.block, ["bash", "edit", "write", "git_finalize", "subagent"]);
-		assert.match(request.task, /6,000 characters/);
+		assert.match(request.task, /12,000 characters/);
 		assert.match(request.task, /<\\\/task>/);
 		assert.doesNotMatch(request.task, /main session|conversation history/i);
 	});
@@ -86,17 +87,44 @@ describe("research output", () => {
 		assert.equal(validateResearchOutput(output), output);
 	});
 
-	test("rejects oversized or incorrectly sourced output", () => {
+	test("truncates only between complete URLs and counts the actual retained sources", () => {
+		const sources = "https://a.test\nhttps://b.test\nhttps://c.test";
+		const link = "https://four.test/?redirect=https://other.test/long";
+		for (const offset of [1, 5, 10, 35, 43]) {
+			const prefix = `${sources}\n${"🐈".repeat(11_994 - sources.length - offset - 2)}\n`;
+			const result = validateResearchOutput(prefix + link + "\nmore text");
+			assert.ok(Array.from(result).length <= 12_000);
+			assert.deepEqual(researchUrls(result), researchUrls(sources));
+			assert.ok(result.endsWith("🐈\n[...]"));
+		}
+	});
+
+	test("recomputes the missing sources when a footer displaces a previous citation", () => {
+		const sources = ["https://a.test", "https://b.test", "https://c.test"];
+		const output = validateResearchOutput(`${"x".repeat(11_959)}\n${sources.join("\n")}`);
+		assert.deepEqual(researchUrls(output), new Set(sources));
+		assert.equal(output.match(/https:/g)?.length, 3);
+		assert.ok(Array.from(output).length <= 12_000);
+	});
+
+	test("normalizes oversized or over-cited output while rejecting undersourced output", () => {
 		assert.throws(() => validateResearchOutput("https://one.example only"), /three source URLs/);
-		const medium = `${"x".repeat(2501)}\nhttps://a.test\nhttps://b.test\nhttps://c.test`;
+		const medium = `${"x".repeat(6623)}\nhttps://a.test\nhttps://b.test\nhttps://c.test`;
 		assert.equal(validateResearchOutput(medium), medium);
-		assert.throws(() => validateResearchOutput(`${"x".repeat(6001)}\nhttps://a.test\nhttps://b.test\nhttps://c.test`), /6,000/);
-		const tooManySources = Array.from({ length: 9 }, (_, index) => `Source ${index}: https://${index}.test`).join("\n");
+		const oversized = `${"word ".repeat(3000)}\nhttps://a.test\nhttps://b.test\nhttps://c.test`;
+		const truncated = validateResearchOutput(oversized);
+		assert.ok(Array.from(truncated).length <= 12_000);
+		assert.match(truncated, /\[\.\.\.\]/);
+		assert.equal(new Set(truncated.match(/https?:\/\/[^\s]+/g) ?? []).size, 3);
+		const tooManySources = Array.from({ length: 12 }, (_, index) => `Source ${index}: https://${index}.test`).join("\n");
 		const normalized = validateResearchOutput(tooManySources);
 		assert.equal((normalized.match(/https?:\/\//g) ?? []).length, 8);
 		assert.match(normalized, /\[\.\.\.\]/);
-		const boundary = `${"x".repeat(5_850)}\n${Array.from({ length: 20 }, (_, index) => `http://${index}.t`).join("\n")}`.slice(0, 6_000);
-		assert.ok(Array.from(validateResearchOutput(boundary)).length <= 6_000);
+		const boundary = `${"x".repeat(11_850)}\n${Array.from({ length: 20 }, (_, index) => `http://${index}.t`).join("\n")}`;
+		const bounded = validateResearchOutput(boundary);
+		assert.ok(Array.from(bounded).length <= 12_000);
+		assert.ok((bounded.match(/https?:\/\//g) ?? []).length >= 3);
+		assert.ok((bounded.match(/https?:\/\//g) ?? []).length <= 8);
 		assert.throws(() => validateResearchOutput("https://same.test\nhttps://same.test.\nhttps://same.test,"), /three source URLs/);
 		assert.throws(() => validateResearchOutput("https://same.test\nhttps://same.test。\nhttps://same.test，"), /three source URLs/);
 	});

@@ -133,7 +133,7 @@ describe("buildWidgetSegments", () => {
 			{ ...baseSnapshot, sessionName: "Investigate why statusline session titles overflow stacked HUD rows" },
 			{ ...DEFAULT_CONFIG, lines: line1(["session"]) },
 		);
-		assert.deepEqual(segments.map((segment) => segment.text), ["Investigate why statusl…"]);
+		assert.deepEqual(segments.map((segment) => segment.text), ["Investigate why…"]);
 	});
 
 	it("hides zero cost", () => {

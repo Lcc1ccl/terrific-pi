@@ -6,6 +6,7 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import {
 	formatTaskboardLines,
 	formatToolResultLines,
+	renderToolResult,
 	type ProcessTheme,
 } from "../lib/render.ts";
 import type { TaskboardRenderState, ProcessSnapshot } from "../lib/types.ts";
@@ -204,10 +205,40 @@ describe("formatTaskboardLines", () => {
 				activeTools: [{ callId: "1", toolName: "edit", label: "a.ts", startedAt: NOW + 64_000 }],
 			},
 		}), 60, plainTheme);
-		assert.ok(lines.length <= 2);
-		assert.match(lines[0] ?? "", /Step 2\/4/);
-		assert.match(lines[0] ?? "", /1m05s/);
+		assert.ok(lines.length <= 3);
+		assert.match(lines[0] ?? "", /● 2\/4/);
+		assert.match(lines[1] ?? "", /1m05s/);
 		assertFits(lines, 60);
+	});
+
+	it("shows short task copy and the progress counter together on narrow terminals", () => {
+		const task = snapshot({
+			title: "移动终端进度验收",
+			status: "blocked",
+			steps: [{ text: "检查终端 👩🏽‍💻 Cafe\u0301", status: "active" }],
+			blocker: "等待用户确认后继续修复",
+		});
+		for (const width of [32, 40, 52, 60]) {
+			const lines = formatTaskboardLines(state({ snapshot: task }), width, plainTheme);
+			assertFits(lines, width);
+			assert.match(lines[0]!, /Blocked 1\/1 · 移动终端进度验收/);
+			assert.match(lines[1]!, /等待用户确认后继续修复/);
+			assert.match(lines[2]!, /检查终端 👩🏽‍💻 Cafe\u0301/);
+		}
+		assert.match(formatTaskboardLines(state({ snapshot: task, expanded: true }), 40, plainTheme)[0]!, /移动终端进度验收/);
+	});
+
+	it("shows the full 24-column update and check in a 32-column HUD", () => {
+		const detail = "已经通过窄终端的验收检查";
+		assert.equal(visibleWidth(detail), 24);
+		for (const field of ["update", "verification"] as const) {
+			const task = snapshot({ status: "completed", update: undefined, [field]: detail });
+			const hud = state({ snapshot: task });
+			const lines = formatTaskboardLines(hud, 32, plainTheme);
+			assertFits(lines, 32);
+			assert.match(lines[2]!, new RegExp(detail));
+			assert.match(formatTaskboardLines(hud, 32, plainTheme, 14)[1]!, new RegExp(detail));
+		}
 	});
 
 	it("enforces semantic line budgets without letting telemetry hide facts", () => {
@@ -357,6 +388,26 @@ describe("formatTaskboardLines", () => {
 });
 
 describe("formatToolResultLines", () => {
+	it("bounds old collapsed progress without trimming expanded history or artifact data", () => {
+		const step = `Pi 检查 👩🏽‍💻 Cafe\u0301 ${"进度记录".repeat(9)} FINISH`;
+		const result = { content: [], details: snapshot({
+			steps: [{ text: step, status: "active" }],
+			blocker: "待确认",
+			status: "blocked",
+		}) };
+		for (const width of [1, 19, 32, 40, 80]) {
+			const lines = renderToolResult(result, false, false, plainTheme).render(width);
+			assert.equal(lines.length, 1);
+			assertFits(lines, width);
+			if (width === 32) assert.equal(lines[0], "! 1/1 · 待确认");
+		}
+		const expanded = renderToolResult(result, true, false, plainTheme).render(32);
+		assertFits(expanded, 32);
+		assert.match(expanded.join("\n"), /FINISH/);
+		assert.match(expanded.join("\n"), /Bonus_Config\.xlsx/);
+		assert.equal(result.details.steps[0]?.text, step);
+		assert.equal(result.details.artifacts[0]?.ref, "/secret/Bonus_Config.xlsx");
+	});
 	it("renders current step position consistently in collapsed and expanded receipts", () => {
 		const running = snapshot();
 		assert.deepEqual(formatToolResultLines({ content: [], details: running }, false, false), [

@@ -52,13 +52,12 @@ Statusline uses the host theme for its visual hierarchy: the model and final pat
 | `settings.json` | root package entry and Pi model defaults |
 | `models.json` | custom providers/models and provider-sync output |
 
-All section writers preserve unknown sibling sections, which permits the separately installed Automation package to own `docsflow` without a shared runtime library. Taskboard uses `maxPanelLines` and Pi's native fullscreen component clicks. The retired `toggleShortcut` setting is ignored. A branch-local `pi-goal` v1 record scopes plans of up to five steps to successive phases. Taskboard never writes goal state. Auxiliary owns its usage ledger and native research and summary receipts, including their compact presentation.
+All section writers preserve unknown sibling sections without a shared runtime library. Taskboard uses `maxPanelLines` and Pi's native fullscreen component clicks. The retired `toggleShortcut` setting is ignored. A branch-local `pi-goal` v1 record scopes plans of up to five steps to successive phases. Taskboard never writes goal state. Auxiliary owns its usage ledger and native research and summary receipts, including their compact presentation.
 
 ## Optional Integrations
 
-- Auxiliary Web Research delegates through the fixed reviewed `pi-subagents` source and uses `pi-web-access` tools.
+- Auxiliary Web Research delegates through the fixed reviewed `pi-subagents` source and uses `pi-web-access` tools. Results keep 3–8 distinct source URLs within 12,000 characters.
 - Missing optional packages fail explicitly without blocking the other core features.
-- `terrific-pi-automation` separately provides Pilot and Docsflow. Core does not load, publish, or activate them.
 
 ## Distribution
 

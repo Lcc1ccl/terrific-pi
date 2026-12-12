@@ -1,12 +1,13 @@
 import type { AssistantMessage, Message } from "@earendil-works/pi-ai";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 const ANSI_RE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07]*(?:\x07|\x1b\\))/g;
 const CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 const INLINE_CONTROL_RE = /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/;
 const COMMIT_TYPES = new Set(["feat", "fix", "refactor", "perf", "docs", "test", "build", "chore", "style", "ci"]);
 
-/** Keep generated titles HUD-friendly (matches statusline session cap). */
-export const TITLE_MAX_CHARS = 24;
+// Leave room for the terminal's Pi marker and workspace suffix on narrow screens.
+export const TITLE_MAX_COLUMNS = 16;
 
 export function sanitizeTitle(value: string): string | undefined {
 	const withoutAnsi = value.replace(ANSI_RE, "");
@@ -17,11 +18,8 @@ export function sanitizeTitle(value: string): string | undefined {
 		.trim()
 		.replace(/^(?:["'`]+|\*\*|__)+|(?:["'`]+|\*\*|__)+$/g, "")
 		.trim();
-	const chars = Array.from(firstLine);
-	if (chars.length < 2) return undefined;
-	const title = chars.slice(0, TITLE_MAX_CHARS).join("");
-	if (/^(?:untitled|new session)$/i.test(title)) return undefined;
-	return title;
+	if (visibleWidth(firstLine) < 2 || /^(?:untitled|new session)$/i.test(firstLine)) return undefined;
+	return truncateToWidth(firstLine, TITLE_MAX_COLUMNS, "…").replace(ANSI_RE, "");
 }
 
 export function extractAssistantText(content: AssistantMessage["content"]): string {

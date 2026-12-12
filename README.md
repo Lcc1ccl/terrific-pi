@@ -1,6 +1,6 @@
 # terrific-pi
 
-`terrific-pi` is the core Pi enhancement package for interface presentation, session control, and bounded auxiliary runtime capabilities. Automation is distributed separately by `terrific-pi-automation`.
+`terrific-pi` is the core Pi enhancement package for interface presentation, session control, and bounded auxiliary runtime capabilities.
 
 ## Install
 
@@ -44,14 +44,6 @@ pi install npm:pi-web-access@0.13.0
 ```
 
 Missing optional packages produce an explicit unavailable result; core startup and other Auxiliary routes remain usable.
-
-Automation is a separate opt-in security and release boundary:
-
-```bash
-pi install git:github.com/Lcc1ccl/terrific-pi-automation@<tag>
-```
-
-It provides Pilot and Docsflow and is not loaded by this package.
 
 ## Configuration
 

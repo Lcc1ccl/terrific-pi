@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { relative, resolve, sep } from "node:path";
+import { sliceByColumn, visibleWidth } from "@earendil-works/pi-tui";
 
 import { formatDuration } from "./duration.ts";
 import { resolveGlyphs, resolveIconMode, runtimeSymbol } from "./glyphs.ts";
@@ -238,15 +239,13 @@ export function formatPathContent(cwd: string, iconMode: IconMode = "emoji"): Se
 	return content(parts);
 }
 
-/** Cap session titles so dense status lines stay scannable. */
-export const SESSION_NAME_MAX_CHARS = 24;
+/** Fit saved session names to the same display budget as generated names. */
+export const SESSION_NAME_MAX_COLUMNS = 16;
 
-export function formatSessionName(name: string, maxChars = SESSION_NAME_MAX_CHARS): string {
-	const limit = Math.max(1, Math.floor(maxChars));
-	const chars = Array.from(name.trim());
-	if (chars.length <= limit) return chars.join("");
-	if (limit === 1) return "…";
-	return `${chars.slice(0, limit - 1).join("")}…`;
+export function formatSessionName(name: string, maxColumns = SESSION_NAME_MAX_COLUMNS): string {
+	const limit = Math.max(1, Math.floor(maxColumns));
+	const text = name.trim();
+	return visibleWidth(text) <= limit ? text : `${sliceByColumn(text, 0, limit - 1, true).trimEnd()}…`;
 }
 
 export function formatTokensPair(input: number, output: number, minimal = false): string {

@@ -428,7 +428,7 @@ describe("auxiliary extension registration", () => {
 
 			hooks.get("agent_settled")?.[0]({}, ctx);
 			assert.equal(titleCalls, 2);
-			assert.match(titlePrompt, /12 terminal columns.*24 columns only if/s);
+			assert.match(titlePrompt, /12 terminal columns.*16 columns only if/s);
 			assert.match(titlePrompt, /CJK.*2.*ASCII.*1/);
 			await hooks.get("session_shutdown")?.[0]({}, ctx);
 			assert.equal(entries.some((entry) => entry.id === "title-aborted-2"), true);
@@ -516,7 +516,7 @@ describe("auxiliary extension registration", () => {
 			events.emit("prompt-template:subagent:started", { version: 1, requestId: request.requestId });
 			const output = request.model === "test/primary"
 				? "invalid research output"
-				: "ok\nhttps://one.test\nhttps://two.test\nhttps://three.test";
+				: `${"摘要".repeat(6200)}\nhttps://one.test\nhttps://two.test\nhttps://three.test`;
 			events.emit("prompt-template:subagent:response", {
 				version: 1, requestId: request.requestId, status: "completed", output, tokens: 19827,
 			});

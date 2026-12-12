@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { visibleWidth } from "@earendil-works/pi-tui";
 
 import {
 	buildCommitMessages,
@@ -9,7 +10,7 @@ import {
 	findLastToolResultText,
 	sanitizeTitle,
 	splitTextForSummary,
-	TITLE_MAX_CHARS,
+	TITLE_MAX_COLUMNS,
 	validateCommitSubject,
 } from "../lib/prompts.ts";
 
@@ -18,15 +19,21 @@ describe("title output", () => {
 		assert.equal(sanitizeTitle("  **Fix login retry**\nextra  "), "Fix login retry");
 		assert.equal(sanitizeTitle("New Session"), undefined);
 		assert.equal(sanitizeTitle("x"), undefined);
-		assert.equal(sanitizeTitle("a".repeat(81)), "a".repeat(TITLE_MAX_CHARS));
+		assert.equal(sanitizeTitle("a".repeat(81)), "a".repeat(TITLE_MAX_COLUMNS - 1) + "…");
 		assert.equal(sanitizeTitle("ok\u001b[31m title"), "ok title");
 		assert.equal(sanitizeTitle("unsafe\ttitle"), undefined);
 	});
 
 	test("hard-caps long titles for HUD-friendly storage", () => {
-		const title = sanitizeTitle("Investigate why statusline session titles overflow stacked HUD rows");
-		assert.equal(title, "Investigate why statusli");
-		assert.equal(Array.from(title!).length, TITLE_MAX_CHARS);
+		for (const [source, expected] of [
+			["Verify mobile terminal widths", "Verify mobile t…"],
+			["会话标题手机终端验收", "会话标题手机终…"],
+			["Pi 👩🏽‍💻 Cafe\u0301 宽终端验收", "Pi 👩🏽‍💻 Cafe\u0301 宽终…"],
+		]) {
+			const title = sanitizeTitle(source)!;
+			assert.equal(title, expected);
+			assert.ok(visibleWidth(title) <= TITLE_MAX_COLUMNS);
+		}
 	});
 });
 

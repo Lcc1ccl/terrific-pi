@@ -15,7 +15,13 @@ This repository is the core `terrific-pi` Pi/npm package. It owns exactly three 
 | `config/examples/` | public, non-secret configuration examples |
 | `docs/` | capability map, historical lessons, and plans |
 
-Pilot and Docsflow belong to the separate `terrific-pi-automation` repository. Core runtime code must not import Automation source.
+Core does not ship automation workflows or bundled agents.
+
+## Documentation
+
+- `./docs/CAPABILITIES.md`: current packages, ownership, configuration, and integrations.
+- `./docs/SESSION_LESSONS.md`: historical findings and engineering contracts.
+- `./docs/plans/`: historical feature plans; verify current behavior against code and the capability map.
 
 ## Package rules
 

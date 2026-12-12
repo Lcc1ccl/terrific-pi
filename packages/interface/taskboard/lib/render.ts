@@ -90,7 +90,7 @@ function formatActivity(activity: ActivitySnapshot): { text?: string; active: bo
 
 function fit(lines: string[], width: number): string[] {
 	if (width < 1) return [];
-	return lines.map((line) => truncateToWidth(line, width));
+	return lines.map((line) => truncateToWidth(line, width, "…"));
 }
 
 function formatElapsed(ms: number | undefined): string {
@@ -155,7 +155,7 @@ function formatTokenPair(usage: { input: number; output: number }): string {
 	return `↑${formatTokens(usage.input)} ↓${formatTokens(usage.output)}`;
 }
 
-function compactSummary(state: TaskboardRenderState, width: number, theme: ProcessTheme): string[] {
+function compactSummary(state: TaskboardRenderState, width: number, theme: ProcessTheme, rows: number): string[] {
 	const snapshot = state.snapshot!;
 	const meta = STATUS_META[snapshot.status];
 	const current = currentStep(snapshot)!;
@@ -170,6 +170,25 @@ function compactSummary(state: TaskboardRenderState, width: number, theme: Proce
 	const shortHeading = `▸ ${[phase, snapshot.title].filter(Boolean).join(" · ")}`;
 	const single = `${heading} · ${progress} · ${current.text}${time}`;
 	if (width >= 80 && snapshot.status === "running" && visibleWidth(single) <= width) return [single];
+	if (width < 72 && !phase && !status) {
+		const badge = snapshot.status === "running" ? meta.symbol : width < 48 ? meta.label : label;
+		const count = progress.replace(/^Step /, "");
+		const title = truncateToWidth(snapshot.title, 16, "…");
+		const header = `▸ ${theme.fg(meta.tone, badge)} ${count} · ${title}`;
+		// Never abbreviate a decision or an action just to make room for a timer.
+		const step = fitFact(current.text, width, current.text);
+		const timer = elapsed === undefined ? "" : formatElapsed(elapsed);
+		const timed = timer && visibleWidth(step + timer) < width ? alignColumns(step, timer, width) : step;
+		const lines = [header, theme.bold(timed)];
+		const detail = detailLine(snapshot);
+		if (detail) {
+			const short = detail.replace(/^Verification: /, "Check: ").replace(/^Artifacts: /, "Items: ");
+			const fact = fitFact(short, width, short.replace(/^[^:]+: /, ""));
+			if (snapshot.status === "running" || (snapshot.status === "completed" && rows >= 20)) lines.push(fact);
+			else lines.splice(1, 0, theme.bold(fact));
+		} else if (state.activityMode === "full" && snapshot.status === "running") lines.push(...passiveLines(state, theme));
+		return lines;
+	}
 	const reason = snapshot.status === "running" ? undefined : detailLine(snapshot);
 	const action = snapshot.status === "completed" && phase ? `✓ 本阶段 ${progress} 已完成` : reason ?? current.text;
 	const position = snapshot.status === "completed" ? progress : `第 ${snapshot.steps.indexOf(current) + 1} 步`;
@@ -200,9 +219,9 @@ export function goalStatus(state: TaskboardRenderState): string {
 	}
 }
 
-function compactLines(state: TaskboardRenderState, width: number, theme: ProcessTheme): string[] {
+function compactLines(state: TaskboardRenderState, width: number, theme: ProcessTheme, rows: number): string[] {
 	const snapshot = state.snapshot!;
-	const lines = compactSummary(state, width, theme);
+	const lines = compactSummary(state, width, theme, rows);
 	if (snapshot.status !== "running" || width < 72) return lines;
 	const detail = detailLine(snapshot);
 	if (state.activityMode === "full") {
@@ -214,7 +233,7 @@ function compactLines(state: TaskboardRenderState, width: number, theme: Process
 		}
 	}
 	if (detail) lines.push(`  ${detail}`);
-	return lines.slice(0, width < 72 ? 2 : 3);
+	return lines.slice(0, 3);
 }
 
 function modelSummary(models: readonly string[]): string {
@@ -326,7 +345,8 @@ function pastPhase(item: ProcessSnapshot): string {
 function smallPanel(state: TaskboardRenderState, width: number, budget: number, theme: ProcessTheme): string[] {
 	const snapshot = state.snapshot!;
 	const status = goalStatus(state) || (snapshot.status === "running" ? "" : STATUS_META[snapshot.status].label);
-	const lines = [`▾ ${[status, phaseLabel(snapshot), snapshot.title].filter(Boolean).join(" ")}`];
+	const progress = stepProgress(snapshot).replace(/^Step /, "");
+	const lines = [`▾ ${[status, phaseLabel(snapshot), progress, snapshot.title].filter(Boolean).join(" ")}`];
 	const facts = detailLine(snapshot);
 	if (facts && snapshot.status !== "running") lines.push(theme.bold(fitFact(facts, width, snapshot.blocker ?? snapshot.update ?? snapshot.verification ?? facts)));
 	const items = snapshot.steps.map(step => ({
@@ -441,7 +461,7 @@ export function formatTaskboardLines(
 	if ((state.viewMode === "full" || state.expanded) && budget >= 4) {
 		return width < 48 || budget < 8 ? smallPanel(state, width, budget, theme) : detailPanelLines(state, width, theme, budget);
 	}
-	return fit(compactLines(state, width, theme), width).slice(0, rows < 20 ? 2 : 3);
+	return fit(compactLines(state, width, theme, rows), width).slice(0, rows < 20 ? 2 : 3);
 }
 
 export class TaskboardWidget implements Component {
@@ -521,6 +541,7 @@ export function formatToolResultLines(
 	result: ToolResultLike,
 	expanded: boolean,
 	isError: boolean,
+	width = Infinity,
 ): string[] {
 	if (isError) {
 		const errorText = result.content.find((content) => content.type === "text")?.text;
@@ -534,6 +555,14 @@ export function formatToolResultLines(
 	const snapshot = result.details;
 	const done = doneCount(snapshot);
 	if (!expanded) {
+		if (width < 52) {
+			const progress = stepProgress(snapshot).replace(/^Step /, "");
+			const summary = snapshot.status === "completed"
+				? snapshot.update ?? snapshot.verification ?? snapshot.title
+				: snapshot.blocker ?? currentStep(snapshot)?.text ?? snapshot.title;
+			const prefix = `${[STATUS_META[snapshot.status].symbol, phaseLabel(snapshot), progress].filter(Boolean).join(" ")} · `;
+			return [`${prefix}${truncateToWidth(summary, Math.max(0, Math.min(24, width - visibleWidth(prefix))), "…")}`];
+		}
 		if (snapshot.status === "completed") {
 			const summary = snapshot.update ?? snapshot.verification ?? snapshot.title;
 			const artifacts = snapshot.artifacts.length > 0
@@ -573,6 +602,13 @@ export function renderToolResult(
 	isError: boolean,
 	theme: ProcessTheme,
 ): Component {
+	if (!expanded && !isError) {
+		return {
+			render: (width) => fit(formatToolResultLines(result, false, false, width), width)
+				.map((line) => theme.fg("muted", line)),
+			invalidate() {},
+		};
+	}
 	const lines = formatToolResultLines(result, expanded, isError);
 	return new Text(theme.fg(isError ? "error" : "muted", lines.join("\n")), 0, 0);
 }

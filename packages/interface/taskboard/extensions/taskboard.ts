@@ -48,7 +48,7 @@ const PROMPT_GUIDELINES = [
 	"Call process_update only when the task starts, a step changes, work blocks, or the task completes; never use it to narrate private reasoning.",
 	"For an active thread goal, process_update tracks one phase. When work continues after a completed phase, publish the next plan. Only the goal tracker can complete the overall goal.",
 	"In process_update, report the current truthful snapshot; batch completion is accepted atomically.",
-	"For process_update, use terminal columns (typically CJK = 2, ASCII = 1). Default/expanded limits: title 20/32, steps[].text 24/40, update 36/60, verification 36/60, blocker 40/72.",
+	"For process_update, use terminal columns (typically CJK = 2, ASCII = 1). Default/expanded limits: title 16/32, steps[].text 20/40, update 24/60, verification 24/60, blocker 24/72.",
 	"In process_update, use the shortest clear wording. Exceed the default only to preserve a key subject, action, outcome, or qualifier. Never omit failures, blockers, or unverified results to fit.",
 	"Keep process_update to at most five outcome-oriented steps and mark completed only after requested verification is actually run.",
 	"In process_update, use status waiting when paused for a subagent or external process; use blocked when user input is required.",

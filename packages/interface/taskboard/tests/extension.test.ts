@@ -269,7 +269,7 @@ describe("taskboard registration and tool", () => {
 		assert.equal(harness.tool.renderShell, "self");
 		assert.ok(harness.tool.promptGuidelines.every((line: string) => line.includes("process_update")));
 		const rules = harness.tool.promptGuidelines.join("\n");
-		for (const budget of ["title 20/32", "steps[].text 24/40", "update 36/60", "verification 36/60", "blocker 40/72"]) {
+		for (const budget of ["title 16/32", "steps[].text 20/40", "update 24/60", "verification 24/60", "blocker 24/72"]) {
 			assert.ok(rules.includes(budget), budget);
 		}
 		assert.match(rules, /terminal columns.*CJK.*2.*ASCII.*1/);

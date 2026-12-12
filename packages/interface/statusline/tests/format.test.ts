@@ -11,7 +11,7 @@ import {
 	formatCwd,
 	formatDurationContent,
 	formatSessionName,
-	SESSION_NAME_MAX_CHARS,
+	SESSION_NAME_MAX_COLUMNS,
 	formatEnvironment,
 	formatFastBadge,
 	formatModeContent,
@@ -287,13 +287,14 @@ describe("formatCwd", () => {
 describe("formatSessionName", () => {
 	it("keeps short names and truncates long ones", () => {
 		assert.equal(formatSessionName("demo"), "demo");
-		const long = "A".repeat(SESSION_NAME_MAX_CHARS + 8);
+		const long = "A".repeat(SESSION_NAME_MAX_COLUMNS + 8);
 		const truncated = formatSessionName(long);
-		assert.equal(Array.from(truncated).length, SESSION_NAME_MAX_CHARS);
+		assert.equal(truncated, "A".repeat(SESSION_NAME_MAX_COLUMNS - 1) + "…");
 		assert.ok(truncated.endsWith("…"));
 	});
 
 	it("counts unicode by code point", () => {
-		assert.equal(formatSessionName("标题生成测试用的很长会话名再加一点", 8), "标题生成测试用…");
+		assert.equal(formatSessionName("标题生成测试用的很长会话名再加一点", 8), "标题生…");
+		assert.equal(formatSessionName("A👩🏽‍💻e\u0301会话名称", 5), "A👩🏽‍💻e\u0301…");
 	});
 });

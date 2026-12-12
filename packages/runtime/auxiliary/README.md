@@ -94,7 +94,7 @@ The six public Auxiliary routes remain unchanged. The generic runtime still vali
 
 `aux_summarize` accepts either explicit text or `source=last_tool_result`. Long input uses at most eight chunks with at most two concurrent calls; any chunk failure cancels the whole summary.
 
-`web_research` always requests the fixed `researcher` agent with fresh context, no inherited skills, and blocked mutation/subagent tools. Its result must fit 6,000 characters and include at least three distinct source URLs. The request asks for 3-8 sources; additional distinct URLs in an otherwise completed result are replaced with `[...]` instead of discarding the research or spending a fallback call.
+`web_research` always requests the fixed `researcher` agent with fresh context, no inherited skills, and blocked mutation/subagent tools. Its result fits within 12,000 characters and must include at least three distinct source URLs. The request asks for 3-8 sources; additional distinct URLs and excess length in an otherwise completed result are normalized with `[...]` instead of discarding the research or spending a fallback call.
 
 `git_finalize`:
 
