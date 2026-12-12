@@ -1,0 +1,279 @@
+// Offline Pi integration gate. Run from the checkout on macOS with pi, tmux and Swift.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
+import { visibleWidth } from '@earendil-works/pi-tui';
+
+const root = process.cwd();
+const out = join(root, '.scratch/ui-gate');
+mkdirSync(out, { recursive: true });
+const dir = mkdtempSync(join(out, 'pi-'));
+const socket = `terrific-gate-${process.pid}`;
+const config = join(dir, 'tmux.conf');
+writeFileSync(config, 'set -g extended-keys on\nset -g extended-keys-format csi-u\nset -g default-terminal tmux-256color\nset -s set-clipboard off\n');
+mkdirSync(join(dir, 'fixtures'));
+const tmux = (...args) => execFileSync('tmux', ['-L', socket, '-f', config, ...args], { encoding: 'utf8' });
+const report = { head: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), cases: [], focus: [], tableCopy: [], contrast: [] };
+const sizes = [[48, 16], [60, 20], [71, 24], [72, 24], [120, 40], [80, 24]];
+const missing = ['src/start-date-picker.component.spec.ts', 'src/end-date-picker.component.spec.ts'];
+const shots = [];
+
+function fixture(path, empty) {
+  const time = Date.now();
+  const timestamp = new Date(time).toISOString();
+  const entries = [{ type: 'session', id: crypto.randomUUID(), version: 3, timestamp, cwd: dir }];
+  const append = entry => entries.push({ id: `e${entries.length}`, parentId: entries.length === 1 ? null : entries.at(-1).id, timestamp, ...entry });
+  const message = (role, fields) => append({ type: 'message', message: { role, timestamp: time, ...fields } });
+  const custom = (customType, data) => append({ type: 'custom', customType, data });
+  const usage = { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 20, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+  const assistant = (content, stopReason = 'stop') => message('assistant', { api: 'openai-responses', provider: 'openai', model: 'gpt-5', content, usage, stopReason });
+  const text = text => [{ type: 'text', text }];
+  message('user', { content: text('Check date formats · 检查日期格式') });
+  assistant(text(Array.from({ length: 60 }, (_, i) => `Line ${100 + i} · history`).join('\n\n')));
+  message('user', { content: text('Update the calendar · 调整日期显示') });
+  if (!empty) {
+    const calls = [['grep', { path: 'src', pattern: 'formatDate' }], ['read', { path: 'src/clock.ts' }], ['read', { path: 'src/calendar.ts' }], ['ls', { path: 'test' }], ['read', { path: 'src/旧版/date.ts' }], ['edit', { path: 'src/clock.ts' }]];
+    assistant(calls.map(([name, args], i) => ({ type: 'toolCall', id: `t${i}`, name, arguments: args })), 'toolUse');
+    calls.forEach(([toolName], i) => message('toolResult', { toolName, toolCallId: `t${i}`, isError: i === 4, content: text(i === 4 ? 'ENOENT' : `result-${i}`) }));
+    custom('presentation-artifact-state-v2', { version: 2, receiptId: 'r', requestId: 'req', revision: 1, anchorToolCallId: 't5',
+      files: Array.from({ length: 28 }, (_, i) => ({ path: i ? `src/${'区域/'.repeat(3)}calendar-${i}.ts` : 'src/clock.ts', operation: 'modified', additions: 2, deletions: 1, sources: ['edit'], preExisting: i === 0 })),
+      successfulWrites: 1, failedWrites: 0, gitReconciled: true, startedAt: time, revisedAt: time });
+    const snapshot = { version: 1, title: 'Date format', status: 'blocked',
+      blocker: '请选择日期格式', verification: '12 tests passed', artifacts: [], startedAt: time, updatedAt: time,
+      steps: [{ text: 'Inspect', status: 'done' }, { text: 'Choose format', status: 'active' }, { text: 'Check locale', status: 'pending' }] };
+    assistant([{ type: 'toolCall', id: 'check', name: 'process_update', arguments: snapshot }], 'toolUse');
+    custom('process-view-state-v1', { version: 1, viewMode: 'compact', cleared: false, snapshot });
+    message('toolResult', { toolName: 'process_update', toolCallId: 'check', isError: false, content: text('Taskboard state updated'), details: snapshot });
+  } else {
+    assistant(missing.map((path, i) => ({ type: 'toolCall', id: `missing-${i}`, name: 'read', arguments: { path } })), 'toolUse');
+    missing.forEach((path, i) => message('toolResult', { toolName: 'read', toolCallId: `missing-${i}`, isError: true, content: text(`ENOENT: no such file or directory, open '${join(dir, path)}'`) }));
+  }
+  assistant(text(empty ? '| File | Result |\n| --- | --- |\n| date.ts | 区域日期格式 |\n\nCalendar ready for review.' : 'Calendar ready for review.'));
+  writeFileSync(path, entries.map(entry => JSON.stringify(entry)).join('\n') + '\n');
+}
+
+async function check(theme, empty, mode) {
+  const path = join(dir, 'fixtures', `${mode}-${theme}-${empty}.jsonl`);
+  fixture(path, empty);
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({ tuiMode: mode, theme, quietStartup: true }));
+  writeFileSync(join(dir, 'terrific.json'), JSON.stringify({ appearance: { enabled: true, settingsLanguage: 'en', header: false, editor: true } }));
+  writeFileSync(join(dir, 'statusline.json'), JSON.stringify({ iconMode: 'plain' }));
+  const extensions = ['statusline', 'appearance', 'taskboard', 'presentation'].flatMap(name => ['-e', join(root, `packages/interface/${name}/extensions/${name}.ts`)]);
+  tmux('new-session', '-d', '-s', 'gate', '-c', dir, '-x', '80', '-y', '24', 'env', `PI_CODING_AGENT_DIR=${dir}`, 'COLORTERM=truecolor', 'OPENAI_API_KEY=offline-fixture', 'pi', '--offline', '--no-approve', '--no-context-files', '--no-mcp', '--no-skills', '--no-extensions', ...extensions, '--session', path);
+  const screen = () => tmux('capture-pane', '-pt', 'gate');
+  const key = (...keys) => tmux('send-keys', '-t', 'gate', ...keys);
+  const wait = async (pattern, absent = false) => {
+    for (let i = 0; i < 100; i++) {
+      const text = screen();
+      if (pattern.test(text) !== absent) return text;
+      await delay(75);
+    }
+    throw Error(`Expected ${absent ? 'no ' : ''}${pattern}\n${screen()}`);
+  };
+  const shot = (view, width = 80, height = 24, focus = 'active') => shots.push({
+    theme, width, height, view, label: `${theme} / ${mode} / ${view} / ${width}x${height} / ${focus}`,
+    rows: tmux('capture-pane', '-ept', 'gate:0').trimEnd().split('\n'),
+  });
+  const checkFocus = view => {
+    shot(view);
+    if (mode !== 'fullscreen') return;
+    const active = () => tmux('display-message', '-pt', 'gate:0', '#{window_active}').trim();
+    assert.equal(active(), '1');
+    tmux('new-window', '-t', 'gate:1', '-c', dir, '-n', 'background', 'sh', '-c', 'read line');
+    assert.equal(active(), '0');
+    shot(view, 80, 24, 'inactive');
+    tmux('select-window', '-t', 'gate:0');
+    tmux('kill-window', '-t', 'gate:1');
+    assert.equal(active(), '1');
+    report.focus.push({ theme, view, window: 'active -> inactive -> active' });
+  };
+  const checkSizes = async view => {
+    for (const [width, height] of sizes) {
+      tmux('resize-window', '-t', 'gate', '-x', String(width), '-y', String(height));
+      await delay(180);
+      const pane = await wait(view === 'review' ? /╭ Changes/ : /Need: 请选择日期格式/);
+      const rows = pane.trimEnd().split('\n');
+      assert.ok(rows.length <= height && rows.every(row => visibleWidth(row) <= width), pane);
+      if (view === 'review') {
+        assert.match(pane, /╭ Changes.*╮[^]*╰─+╯/);
+        assert.match(pane, /Reported: 12 tests passed/);
+      } else {
+        assert.match(pane, /! Blocked/);
+        assert.match(pane, /Read failed.*date.ts.*ENOENT/);
+        assert.match(pane, /Calendar ready for review/);
+        const summary = /Search formatDate.*Read 2 files/;
+        if (height === 16 && mode === 'fullscreen') {
+          key('PageUp');
+          const history = await wait(summary);
+          assert.match(history, /src\/clock.ts.*src\/calendar.ts/);
+          key('PageDown');
+          await wait(/Calendar ready for review/);
+          await wait(/Jump to latest/, true);
+        } else if (height === 16) {
+          assert.match(tmux('capture-pane', '-pt', 'gate', '-S', '-40'), summary);
+        } else assert.match(pane, summary);
+      }
+      if (width === 48 && mode === 'fullscreen') shot(view, width, height);
+      report.cases.push({ theme, mode, view, width, height });
+    }
+  };
+  try {
+    await wait(/Calendar ready for review/);
+    await delay(200);
+    if (empty) {
+      // Select a real table row into the private tmux server's buffer, not the system clipboard.
+      const rows = screen().split('\n');
+      const index = rows.findIndex(row => row.includes('区域日期格式'));
+      assert.ok(index > 0 && rows[index].includes('date.ts'), screen());
+      tmux('copy-mode', '-t', 'gate');
+      key('-X', 'top-line');
+      key('-N', String(index), '-X', 'cursor-down');
+      key('-X', 'copy-line');
+      const copied = tmux('show-buffer');
+      assert.equal(copied.trim(), rows[index].trim());
+      key('-X', 'cancel');
+      report.tableCopy.push({ theme, copied: copied.trim() });
+      tmux('resize-window', '-t', 'gate', '-x', '48', '-y', '20');
+      await delay(200);
+      const failed = await wait(/src\/end-date-picker.component.spec.ts/);
+      for (const path of missing) assert.ok(failed.includes(path), failed);
+      assert.equal(failed.match(/Read failed/g)?.length, 2);
+      shot('failures', 48, 20);
+      tmux('resize-window', '-t', 'gate', '-x', '80', '-y', '24');
+      await delay(200);
+    }
+    if (!empty) {
+      assert.match(screen(), /formatDate.*2 files.*test/);
+      assert.match(screen(), /Read failed.*date.ts/);
+      assert.match(screen(), /Need: 请选择日期格式/);
+      assert.match(screen(), /\/changes/);
+      checkFocus('transcript');
+      await checkSizes('transcript');
+      key('C-o');
+      await wait(/Tool output: expanded/);
+      if (mode === 'fullscreen') {
+        key('PageUp');
+        let expanded = await wait(/result-3/);
+        if (!expanded.includes('result-1')) {
+          key('PageUp');
+          expanded += await wait(/result-1/);
+          key('PageDown');
+          await wait(/result-3/);
+        }
+        assert.match(expanded, /result-1/);
+        key('PageDown');
+        await wait(/Calendar ready/);
+      } else assert.match(tmux('capture-pane', '-pt', 'gate', '-S', '-100'), /result-1[^]*result-3/);
+      key('C-o');
+      await wait(/formatDate.*2 files/);
+    }
+    key('/changes', 'Enter');
+    await wait(empty ? /No file receipt/ : /pre-existing edits/);
+    checkFocus(empty ? 'empty' : 'review');
+    key('not-editor');
+    await delay(120);
+    assert.doesNotMatch(screen(), /not-editor/);
+    if (!empty) {
+      await checkSizes('review');
+      key('PageDown');
+      await wait(/calendar-27.ts/);
+      key('PageUp');
+      await wait(/pre-existing edits/);
+    }
+    key('Escape');
+    await wait(/╭ Changes/, true);
+    key('focus-test');
+    await wait(/focus-test/);
+    assert.doesNotMatch(screen(), /not-editor/);
+    key('C-u');
+    if (mode === 'fullscreen' && !empty) {
+      key('PageUp');
+      await wait(/Jump to latest/);
+      const history = screen().match(/Line 1\d\d/g);
+      assert.ok(history?.length > 2, screen());
+      const toggle = () => key('-H', '1b', '5b', '39', '38', '3b', '36', '75'); // Ctrl+Shift+B
+      toggle();
+      await wait(/Taskboard.*Blocked/);
+      // A taller HUD hides the upper rows, but must not leave the history viewport.
+      const expanded = screen();
+      assert.ok(history.some(marker => expanded.includes(marker)), `${history}\n${expanded}`);
+      assert.doesNotMatch(screen(), /Calendar ready/);
+      toggle();
+      await wait(/Need: 请选择日期格式/);
+      await wait(/Taskboard.*Blocked/, true);
+      assert.deepEqual(screen().match(/Line 1\d\d/g), history);
+      key('PageDown');
+      await wait(/Calendar ready/);
+    }
+  } finally { tmux('kill-session', '-t', 'gate'); }
+}
+
+for (const theme of ['dark', 'light']) {
+  await check(theme, false, 'fullscreen');
+  await check(theme, true, 'fullscreen');
+}
+await check('dark', false, 'regular');
+// tmux supplies the composited terminal cells, including the truecolor SGR runs.
+function luminance(rgb) {
+  const [r, g, b] = rgb.map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+  return r * .2126 + g * .7152 + b * .0722;
+}
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+function decode(shot) {
+  const dark = shot.theme === 'dark';
+  const ink = dark ? [229, 229, 231] : [0, 0, 0];
+  const paper = dark ? [0, 0, 0] : [255, 255, 255];
+  let fg = ink, bg = paper, bold = false;
+  let minimum = Infinity, marker = Infinity;
+  assert.ok(shot.rows.length <= shot.height);
+  const rows = shot.rows.map(row => {
+    const text = stripVTControlCharacters(row);
+    const review = text.indexOf('│ ');
+    const isReview = shot.view === 'review' || shot.view === 'empty';
+    const runs = [];
+    let x = 0;
+    for (const [, escape, part] of row.matchAll(/\x1b\[([0-9;]*)m|([^\x1b]+)/g)) {
+      if (escape !== undefined) {
+        const codes = escape.split(';').map(Number);
+        for (let j = 0; j < codes.length; j++) {
+          const n = codes[j];
+          if (n === 0) { fg = ink; bg = paper; bold = false; }
+          if (n === 1 || n === 22) bold = n === 1;
+          if (n === 39) fg = ink;
+          if (n === 49) bg = paper;
+          if (n === 38 || n === 48) {
+            assert.equal(codes[j + 1], 2, 'truecolor required');
+            const rgb = codes.slice(j + 2, j + 5);
+            if (n === 38) fg = rgb; else bg = rgb;
+            j += 4;
+          }
+        }
+        continue;
+      }
+      const measure = isReview ? (review >= 0 && x > review && x < shot.width - 2 && text.includes(' │')) :
+        /Search formatDate|src\/clock.ts · src|Read failed|date-picker|Need:|! Blocked|Files 28 changed/.test(text) || part === 'Blocked';
+      const a = luminance(fg), b = luminance(bg);
+      const ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+      if (measure && /[\p{L}\d]/u.test(part)) minimum = Math.min(minimum, ratio);
+      if (measure && /[•✗◆!]/u.test(part)) marker = Math.min(marker, ratio);
+      for (const { segment } of graphemes.segment(part)) {
+        const width = visibleWidth(segment);
+        runs.push({ x, width, part: segment, fg, bg, bold });
+        x += width;
+      }
+    }
+    assert.ok(x <= shot.width, `${shot.label}: ${x} columns: ${text}`);
+    return runs;
+  });
+  assert.ok(Number.isFinite(minimum) && minimum >= 4.5, `${shot.label}: ${minimum}`);
+  if (shot.view === 'transcript' || shot.view === 'failures') assert.ok(Number.isFinite(marker) && marker >= 3, `${shot.label}: ${marker}`);
+  report.contrast.push({ state: shot.label, minRatio: Number(minimum.toFixed(2)), ...(Number.isFinite(marker) ? { marker: Number(marker.toFixed(2)) } : {}) });
+  return { label: shot.label, rows, paper, width: shot.width, height: shot.height };
+}
+const cells = shots.map(decode);
+execFileSync('swift', ['scripts/ui-sheet.swift', join(out, 'ui-contact-sheet.png')], { input: JSON.stringify(cells) });
+writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2));
+console.log(`${report.cases.length} viewports; ${shots.length} frames; contrast`, report.contrast);

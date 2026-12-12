@@ -44,7 +44,7 @@ Tool calls execute sequentially. Identity reconciliation, state transitions, and
 
 ## HUD
 
-The Widget key is `terrific-pi:taskboard` and uses Pi theme tokens. Its compact first line keeps the goal, labeled current-step position, current task, and current-step active time together. The latest blocker, update, or verification may use one additional line.
+The Widget key is `terrific-pi:taskboard` and uses Pi theme tokens. Its compact first line keeps the goal, labeled current-step position, current task, and current-step active time together. A blocked question or waiting reason takes the second row ahead of recent tool activity, including below 72 columns.
 
 `taskboard.activityMode` controls runtime activity independently from task state. `taskboard.maxPanelLines` sets the full-panel budget from 8 through 20 (default `15`). Over-budget panels preserve the title/progress, current or failed steps, blocker, verification, and latest update before ordinary pending/done steps or runtime details; hidden rows receive a classified summary.
 
@@ -67,7 +67,7 @@ When the Taskboard live panel is expanded, compact mode switches to a detailed v
 
 LLM turn wall-clock (current turn / session) stays in statusline `duration`; Taskboard only shows task/step active time and usage totals.
 
-The panel is responsive and bounded by `taskboard.maxPanelLines`; `/taskboard full` pins it open. Step time pauses while Waiting, Blocked, or Interrupted and resumes if the same stable step becomes active again.
+The panel uses at most half the terminal height, up to `taskboard.maxPanelLines`. Below 16 rows even `/taskboard full` temporarily falls back to compact mode. Step time pauses while Waiting, Blocked, or Interrupted and resumes if the same stable step becomes active again.
 
 When activity is visible, only `read`, `edit`, `write`, `grep`, `find`, and `ls` may show a sanitized path. Paths outside the workspace show only their basename. `bash` never shows its command, and unknown tools never serialize arguments or results.
 
@@ -111,7 +111,7 @@ Tree navigation and resume reconstruct only the selected branch. Active tool tel
 
 ## Integration
 
-- `statusline`: recommended configuration omits `toolActivity`; Waiting/blocked Taskboard state is published on the `taskboard` status key so footer `state` shows Waiting. Statusline also accepts legacy `process` while old sessions or extensions finish migration.
+- `statusline`: the `taskboard` status key distinguishes external Waiting from Blocked on user input when the engine is idle. Statusline also accepts legacy `process` while old sessions or extensions finish migration.
 - `presentation`: its display-only native renderer owns collapsed tool rows and its file ledger projects ordinary successful file-change receipts onto one native tool row; `process_update.artifacts` remains for tests, screenshots, URLs, commits, and reports.
 - `mode`: ask/plan may remove the custom tool. Taskboard does not widen permissions.
 - `fast`: no provider request or header changes.

@@ -1,5 +1,5 @@
 import { basename, isAbsolute, relative, resolve, sep, win32 } from "node:path";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { sliceByColumn, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 import { MAX_PERSISTED_ARTIFACTS, MAX_PERSISTED_ARTIFACT_BYTES } from "../artifacts.ts";
 import { sanitizeSystemText } from "../system-events.ts";
@@ -68,6 +68,7 @@ interface ExplorationEpisode {
 export interface ToolRenderOptions {
 	isEnabled(): boolean;
 	isOmpStyleEnabled?(): boolean;
+	isExplorationSummaryEnabled?(): boolean;
 	isArtifactProjectionEnabled?(): boolean;
 	getTheme(): CompatibilityTheme | undefined;
 	now(): number;
@@ -102,7 +103,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isArtifactState(value: unknown): value is PresentationArtifactState {
+export function isArtifactState(value: unknown): value is PresentationArtifactState {
 	if (!isRecord(value)
 		|| value.version !== 2
 		|| typeof value.receiptId !== "string"
@@ -123,6 +124,7 @@ function isArtifactState(value: unknown): value is PresentationArtifactState {
 		|| typeof value.revisedAt !== "number") return false;
 	return value.files.every((file) => isRecord(file)
 		&& typeof file.path === "string"
+		&& [file.additions, file.deletions].every(n => n === undefined || (typeof n === "number" && Number.isSafeInteger(n) && n >= 0))
 		&& (file.operation === "added" || file.operation === "modified" || file.operation === "deleted" || file.operation === "unknown")
 		&& Array.isArray(file.sources)
 		&& file.sources.every((source) => typeof source === "string"));
@@ -260,7 +262,14 @@ function insideWorkspace(path: string, cwd: string): boolean {
 function displayPath(value: unknown, cwd: string): string {
 	if (typeof value !== "string" || !value.trim()) return "...";
 	const target = resolve(cwd, value);
-	return sanitizeSystemText(insideWorkspace(target, cwd) ? relative(resolve(cwd), target) || basename(target) : basename(target), 100) || "...";
+	const path = insideWorkspace(target, cwd) ? relative(resolve(cwd), target) || basename(target) : basename(target);
+	return sanitizeSystemText(path.length > 240 ? `…${path.slice(-239)}` : path, 240) || "...";
+}
+
+function fitPath(path: string, width: number): string {
+	const size = visibleWidth(path);
+	if (size <= width) return path;
+	return width <= 1 ? "…" : `…${sliceByColumn(path, size - width + 1, width - 1, true)}`;
 }
 
 function pathArg(args: unknown): unknown {
@@ -321,7 +330,9 @@ function artifactSummary(state: PresentationArtifactState, theme: CompatibilityT
 	const deletions = state.totalDeletions ?? state.files.reduce((total, file) => total + (file.deletions ?? 0), 0);
 	const shown = state.files.slice(0, 2).map((file) => artifactOperation(file, theme));
 	const more = totalFiles - shown.length;
-	return `${color(theme, "success", "◆")} ${strong(theme, "Files")} ${totalFiles} changed${artifactDiff({ additions, deletions } as FileArtifact, theme)}${shown.length ? `${color(theme, "muted", " · ")}${shown.join(color(theme, "muted", " · "))}` : ""}${more > 0 ? color(theme, "muted", ` · +${more} more`) : ""}`;
+	const total = `${color(theme, "success", "◆")} ${strong(theme, "Files")} ${totalFiles} changed${artifactDiff({ additions, deletions } as FileArtifact, theme)}`;
+	const details = shown.length ? ` · ${shown.join(" · ")}` : "";
+	return `${total} · /changes${details}${more > 0 ? color(theme, "muted", ` · +${more} more`) : ""}`;
 }
 
 function artifactDetails(state: PresentationArtifactState, theme: CompatibilityTheme | undefined): string[] {
@@ -409,6 +420,49 @@ function explorationLine(
 		representative,
 		line: `${color(theme, "success", "◆")} ${strong(theme, "Explored")} · ${parts.join(" · ")}${elapsed}`,
 	};
+}
+
+function explorationSummary(
+	episode: ExplorationEpisode, states: Map<string, ToolState>, width: number,
+	theme: CompatibilityTheme | undefined, now: number,
+): string[] {
+	const members = episode.members.map(id => states.get(id)!);
+	if (members.some(state => !terminal(state))) {
+		const line = explorationLine(episode, states, theme, now).line;
+		return line ? [truncateToWidth(line, width, "…")] : [];
+	}
+	const searches = members.filter(state => SEARCH.has(state.name));
+	const reads = members.filter(state => state.name === "read");
+	const lists = members.filter(state => state.name === "ls");
+	const path = (state: ToolState) => displayPath(pathArg(state.args), state.cwd);
+	const parts: string[] = [];
+	if (searches.length) {
+		const args = searches[0]!.args;
+		const pattern = isRecord(args) && typeof args.pattern === "string" ? redactDisplay(args.pattern, true) : "…";
+		parts.push(`Search ${truncateToWidth(pattern, Math.max(8, Math.floor(width / 3)), "…")}${searches.length > 1 ? ` +${searches.length - 1}` : ""}`);
+	}
+	if (reads.length) parts.push(`Read ${reads.length} file${reads.length === 1 ? "" : "s"}`);
+	if (lists.length) parts.push(`List ${path(lists[0]!)}${lists.length > 1 ? ` +${lists.length - 1}` : ""}`);
+	const header = `${color(theme, "success", "•")} ${parts.join(color(theme, "muted", " · "))}`;
+	const lines = [truncateToWidth(header, width, "…")];
+	const paths = [...new Set((reads.length ? reads : searches).map(path))];
+	if (!paths.length || width < 6) return lines;
+	const shown = paths.length <= 2 ? paths : [paths[0]!, paths.at(-1)!];
+	const suffix = paths.length > 2 ? ` · +${paths.length - 2}` : "";
+	const space = width - 2 - visibleWidth(suffix) - (shown.length - 1) * 3;
+	const perPath = Math.floor(space / shown.length);
+	const targets = shown.map(value => fitPath(value, perPath));
+	if (targets.length === 2 && targets[0] === targets[1] && perPath >= 8) {
+		// The shared suffix hid the only meaningful difference (e.g. web vs app).
+		const parts = shown.map(value => value.split(sep));
+		const split = parts[0]!.findIndex((part, i) => part !== parts[1]![i]);
+		for (const [i, path] of parts.entries()) {
+			const dir = truncateToWidth(path[split] ?? "…", Math.floor(perPath / 2), "…");
+			targets[i] = `${dir}/…/${fitPath(path.at(-1)!, perPath - visibleWidth(dir) - 3)}`;
+		}
+	}
+	lines.push(truncateToWidth(`  ${color(theme, "muted", targets.join(" · ") + suffix)}`, width, "…"));
+	return lines;
 }
 
 function renderBlock(
@@ -692,7 +746,8 @@ export function createToolRenderController(options: ToolRenderOptions): ToolRend
 		if (instance.executionStarted === true && instance.isPartial === true) state.startedAt ??= options.now();
 		if (instance.result !== undefined && instance.isPartial === false) {
 			state.result = instance.result;
-			state.isError = instance.result.isError === true;
+			state.isError ||= instance.result.isError === true;
+			if (state.isError && state.groupId) isolateFailure(state);
 			state.endedAt ??= options.now();
 		}
 		return state;
@@ -729,6 +784,23 @@ export function createToolRenderController(options: ToolRenderOptions): ToolRend
 			last += 1;
 		}
 		return { representative: turn[last]?.id ?? state.id, count: last - first + 1 };
+	};
+
+	// A failure may arrive after the following reads have already started.
+	// Split by call order, not completion order, including during session replay.
+	const isolateFailure = (state: ToolState): void => {
+		const episode = state.groupId && episodes.get(state.groupId);
+		if (!episode) return;
+		const tail = episode.members.splice(episode.members.indexOf(state.id));
+		delete state.groupId;
+		if (episode === activeEpisode) activeEpisode = undefined;
+		if (!episode.members.length) episodes.delete(episode.id);
+		else requestRender(states.get(episode.members.at(-1)!));
+		if (tail.length > 1) {
+			const next = { id: ++nextEpisodeId, members: tail.slice(1) };
+			episodes.set(next.id, next);
+			for (const id of next.members) states.get(id)!.groupId = next.id;
+		}
 	};
 
 	return {
@@ -773,7 +845,10 @@ export function createToolRenderController(options: ToolRenderOptions): ToolRend
 			state.isError = input.isError;
 			state.endedAt = input.timestamp ?? options.now();
 			states.set(input.toolCallId, state);
-			if (input.isError) activeEpisode = undefined;
+			if (input.isError) {
+				activeEpisode = undefined;
+				isolateFailure(state);
+			}
 			requestRender(state);
 			if (state.groupId) {
 				for (const id of episodes.get(state.groupId)?.members ?? []) requestRender(states.get(id));
@@ -856,6 +931,7 @@ export function createToolRenderController(options: ToolRenderOptions): ToolRend
 						isError: message.isError === true,
 					};
 					state.isError = message.isError === true;
+					if (state.isError) isolateFailure(state);
 					states.set(state.id, state);
 				}
 			}
@@ -905,7 +981,27 @@ export function createToolRenderController(options: ToolRenderOptions): ToolRend
 				? ["", truncateToWidth(artifactSummary(artifact, options.getTheme()), width, "…")]
 				: original.call(instanceValue, width);
 			try {
-				const duplicate = state.isError ? duplicateFailure(state) : undefined;
+				if (state.groupId && ompCompact && (options.isExplorationSummaryEnabled?.() ?? true)) {
+					const episode = episodes.get(state.groupId)!;
+					if (width < 1 || episode.members.at(-1) !== state.id) return [];
+					return explorationSummary(episode, states, width, options.getTheme(), options.now());
+				}
+				if (state.isError && !state.skillName && EXPLORATION.has(state.name)) {
+					if (width < 1) return [];
+					const label = `✗ ${labelFor(state.name)} failed`;
+					const path = displayPath(pathArg(state.args), state.cwd);
+					const space = Math.max(12, width - visibleWidth(label) - 15);
+					const target = visibleWidth(path) <= space ? path : basename(path);
+					const inline = visibleWidth(target) <= space ? target : "";
+					const line = `${color(options.getTheme(), "error", label)} · ${inline ? `${inline} · ` : ""}${safeError(state.result)}`;
+					const lines = [truncateToWidth(line, width, "…")];
+					if (path !== inline && width > 4) {
+						const remaining = inline ? path.slice(0, -inline.length) : path;
+						for (const row of wrapTextWithAnsi(remaining, width - 2)) lines.push(`  ${row}`);
+					}
+					return lines;
+				}
+				const duplicate = state.isError && !EXPLORATION.has(state.name) && !MUTATION.has(state.name) ? duplicateFailure(state) : undefined;
 				if (duplicate && duplicate.representative !== state.id) return [];
 				let line: string | undefined;
 				if (state.groupId && (!options.isOmpStyleEnabled?.() || state.name === "read")) {
@@ -915,13 +1011,10 @@ export function createToolRenderController(options: ToolRenderOptions): ToolRend
 						if (group.representative !== state.id) return [];
 						return width < 1 ? [] : withArtifact(["", ...group.lines.map((value) => truncateToWidth(value, width, "…"))]);
 					}
-					if (state.isError) line = terminalLine(state, options.getTheme());
-					else {
-						const episode = episodes.get(state.groupId);
-						const group = episode ? explorationLine(episode, states, options.getTheme(), options.now()) : {};
-						if (group.representative !== state.id) return [];
-						line = group.line;
-					}
+					const episode = episodes.get(state.groupId);
+					const group = episode ? explorationLine(episode, states, options.getTheme(), options.now()) : {};
+					if (group.representative !== state.id) return [];
+					line = group.line;
 				} else if (options.isOmpStyleEnabled?.() && SEARCH.has(state.name)) {
 					return withArtifact(["", ...searchBlock(state, width, options.getTheme(), options.now())]);
 				} else if (state.skillName) {
@@ -936,8 +1029,7 @@ export function createToolRenderController(options: ToolRenderOptions): ToolRend
 				} else if (options.isOmpStyleEnabled?.() && state.name === "ls") {
 					return withArtifact(["", ...listBlock(state, width, options.getTheme(), options.now())]);
 				} else if (EXPLORATION.has(state.name)) {
-					if (state.isError) line = terminalLine(state, options.getTheme());
-					else if (!terminal(state)) line = runningLine(explorationTarget(state), state, options.getTheme(), options.now());
+					if (!terminal(state)) line = runningLine(explorationTarget(state), state, options.getTheme(), options.now());
 					else line = `${color(options.getTheme(), "success", "◆")} ${strong(options.getTheme(), "Explored")} · ${explorationTarget(state)}`;
 				} else {
 					if (options.isOmpStyleEnabled?.()) return withArtifact(["", ...genericBlock(state, width, options.getTheme(), options.now())]);

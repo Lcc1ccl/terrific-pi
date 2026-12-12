@@ -2,7 +2,7 @@ import type { RuntimeInfo } from "./runtime-info.ts";
 import type { TurnPerformanceView } from "./telemetry.ts";
 import type { WorktreeInfo } from "./worktree.ts";
 
-export type RunState = "Ready" | "Working" | "Thinking" | "Waiting";
+export type RunState = "Ready" | "Working" | "Thinking" | "Waiting" | "Blocked";
 
 export type IconMode = "emoji" | "plain" | "nerd" | "ascii" | "auto";
 export type StatuslineSeparator = "dot" | "bar";

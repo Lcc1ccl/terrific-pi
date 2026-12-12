@@ -176,6 +176,11 @@ function compactSummary(state: TaskboardRenderState, width: number, theme: Proce
 function compactLines(state: TaskboardRenderState, width: number, theme: ProcessTheme): string[] {
 	const snapshot = state.snapshot!;
 	const lines = [compactSummary(state, width, theme)];
+	const detail = detailLine(snapshot);
+	if (snapshot.status !== "running" && detail) {
+		lines.push(`  ${snapshot.status === "blocked" ? theme.bold(detail) : detail}`);
+		return lines;
+	}
 	if (state.activityMode === "full") {
 		const activity = formatActivity(state.activity);
 		if (activity.text) lines.push(`  ${activity.active ? "↳ " : ""}${activity.text}`);
@@ -184,7 +189,6 @@ function compactLines(state: TaskboardRenderState, width: number, theme: Process
 			if (stage) lines.push(`  ${stage}`);
 		}
 	}
-	const detail = detailLine(snapshot);
 	if (detail) lines.push(`  ${detail}`);
 	return lines.slice(0, width < 72 ? 2 : 3);
 }
@@ -368,12 +372,14 @@ export function formatTaskboardLines(
 	state: TaskboardRenderState,
 	width: number,
 	theme: ProcessTheme,
+	rows = Infinity,
 ): string[] {
 	if (state.viewMode === "off") return [];
 	if (!state.snapshot) return state.activityMode === "full" ? fit(passiveLines(state, theme), width) : [];
-	return state.viewMode === "full" || state.expanded
-		? detailPanelLines(state, width, theme, state.maxPanelLines ?? 15)
-		: fit(compactLines(state, width, theme), width);
+	const budget = Math.min(state.maxPanelLines ?? 15, Math.floor(rows / 2));
+	return (state.viewMode === "full" || state.expanded) && budget >= 8
+		? detailPanelLines(state, width, theme, budget)
+		: fit(compactLines(state, width, theme), width).slice(0, rows < 20 ? 2 : 3);
 }
 
 export class TaskboardWidget implements Component {
@@ -385,8 +391,8 @@ export class TaskboardWidget implements Component {
 		this.theme = theme;
 	}
 
-	render(width: number): string[] {
-		return formatTaskboardLines(this.getState(), width, this.theme);
+	render(width: number, rows?: number): string[] {
+		return formatTaskboardLines(this.getState(), width, this.theme, rows);
 	}
 
 	invalidate(): void {}

@@ -30,7 +30,7 @@ Built for pi's `setFooter` extension API plus Appearance's versioned editor brid
 - Optional settled-run notification, independent from the metric widgets
 - Extension statuses (dedicated mode, fast, and ponytail statuses excluded)
 - Agent duration: current request / current process active total (includes tools and child pi processes)
-- Run state: Thinking / Working / Waiting / Ready
+- Run state: Thinking / Working / Waiting / Blocked / Ready
 - Interactive `/statusline` configurator and `/statusline reload`
 
 ## Default lines
@@ -223,7 +223,7 @@ Context widgets retain Pi's raw token/window data but render a conservative perc
 | `runCostRate` | effective USD per million tokens for the last settled agent run; hidden when unavailable |
 | `progress` | extension status texts (excludes dedicated badges and `auxiliary`, which lives in Taskboard) |
 | `duration` | current-request / current-process active time (`🕒` prefix in emoji mode); includes tools and child pi processes, excludes idle between requests |
-| `state` | Ready / Thinking / Working / Waiting (tools, subagent, or Taskboard wait/block) |
+| `state` | Ready / Thinking / Working / Waiting (external work) / Blocked (input needed). Active engine states take precedence. |
 
 `runNotification` defaults to `false` and includes all available run metrics. Enabling any `run*` widget or the notification starts the same event-driven tracker; widgets and notification may be enabled together. Each metric validates only its own required fields, so missing cost metadata does not hide available token or TPS data. The tracker keeps one settled snapshot and clears widget values when the next agent run starts.
 

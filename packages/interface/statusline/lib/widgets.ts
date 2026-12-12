@@ -70,7 +70,7 @@ export function runStateForAssistantEvent(type: string): RunState | undefined {
 	return undefined;
 }
 
-/** Promote Ready → Waiting when Taskboard is paused on subagent/external work. */
+/** Preserve live engine state; distinguish external waits from user decisions at rest. */
 export function resolveRunState(
 	runState: RunState,
 	extensionStatuses?: ReadonlyMap<string, string> | Iterable<readonly [string, string]>,
@@ -81,7 +81,7 @@ export function resolveRunState(
 	const legacyProcessStatus = statuses.get(PROCESS_STATUS_KEY);
 	const status = taskboardStatus ?? legacyProcessStatus;
 	const normalized = status ? sanitizeStatus(status).toLowerCase() : "";
-	return normalized === "waiting" || normalized === "blocked" ? "Waiting" : runState;
+	return normalized === "blocked" ? "Blocked" : normalized === "waiting" ? "Waiting" : runState;
 }
 
 export function sanitizeStatus(text: string): string {
@@ -332,18 +332,15 @@ export function buildWidgetSegments(snapshot: StatusSnapshot, config: Statusline
 				}
 				break;
 			case "state": {
-				const tone = snapshot.runState === "Ready"
-					? "muted"
-					: snapshot.runState === "Thinking"
-						? thinkingLevelTone(snapshot.thinkingLevel)
-						: snapshot.runState === "Waiting"
-							? "muted"
-							: "active";
+				const tone = {
+					Ready: "muted", Waiting: "muted", Blocked: "warn", Working: "active",
+					Thinking: thinkingLevelTone(snapshot.thinkingLevel),
+				} as const;
 				segments.push({
 					id,
 					accent: "state",
 					text: snapshot.runState,
-					parts: [{ text: snapshot.runState, tone }],
+					parts: [{ text: snapshot.runState, tone: tone[snapshot.runState] }],
 					priority,
 				});
 				break;
@@ -417,7 +414,7 @@ export function buildWidgetSegments(snapshot: StatusSnapshot, config: Statusline
 	for (const segment of segments) {
 		switch (segment.id) {
 			case "state":
-				segment.compact = [{ Ready: "Ready", Working: "Work", Thinking: "Think", Waiting: "Wait" }[snapshot.runState]];
+				segment.compact = [{ Ready: "Ready", Working: "Work", Thinking: "Think", Waiting: "Wait", Blocked: "Input" }[snapshot.runState]];
 				break;
 			case "model": {
 				const model = snapshot.modelId.split("/").at(-1)!;

@@ -20,6 +20,7 @@
   "presentation": {
     "enabled": true,
     "style": "omp",
+    "exploration": "summary",
     "workspace": true,
     "systemEvents": true,
     "artifacts": true,

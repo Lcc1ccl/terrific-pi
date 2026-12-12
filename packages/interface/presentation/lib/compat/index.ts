@@ -47,6 +47,7 @@ export interface PresentationCompatibilityOptions {
 	isUserMessageBoxEnabled(): boolean;
 	isCompactToolsEnabled(): boolean;
 	isOmpStyleEnabled?(): boolean;
+	isExplorationSummaryEnabled?(): boolean;
 	isArtifactProjectionEnabled?(): boolean;
 	getTheme(): CompatibilityTheme | undefined;
 	resolveSkillName?(args: unknown, cwd: string): string | undefined;
@@ -88,6 +89,7 @@ export function installPresentationCompatibility(
 	const toolController = createToolRenderController({
 		isEnabled: options.isCompactToolsEnabled,
 		isOmpStyleEnabled: ompStyleEnabled,
+		isExplorationSummaryEnabled: options.isExplorationSummaryEnabled,
 		isArtifactProjectionEnabled: options.isArtifactProjectionEnabled,
 		getTheme: options.getTheme,
 		resolveSkillName: options.resolveSkillName,

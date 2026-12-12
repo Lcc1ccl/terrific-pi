@@ -78,6 +78,35 @@ test("OMP assistant removes only the native leading spacer and preserves Markdow
 	assert.deepEqual(rendered, ["First", "", "", "Second", ""]);
 });
 
+test("streaming Markdown tables keep the native rows and source across narrow resizes and replay", () => {
+	initTheme("dark", false);
+	const native = AssistantMessageComponent.prototype.render;
+	const handle = installPresentationCompatibility({
+		isUserMessageBoxEnabled: () => false, isCompactToolsEnabled: () => true,
+		isOmpStyleEnabled: () => true, getTheme: () => undefined,
+	});
+	try {
+		const part = { type: "text", text: "| File | Result |\n| --- | --- |\n" };
+		const message = assistant([part]);
+		const component = new AssistantMessageComponent(message as never, true, undefined, "Thinking...", 0);
+		handle.assistantStart(message);
+		for (const [index, width] of [80, 48, 71, 120, 60].entries()) {
+			part.text += `| file-${index}.ts | ${"区域日期格式".repeat(5)} |\n`;
+			handle.assistantUpdate(message);
+			component.updateContent(message as never);
+			const source = part.text;
+			const actual = component.render(width).map(stripVTControlCharacters);
+			const expected = native.call(component, width).map(stripVTControlCharacters);
+			assert.deepEqual(actual, expected[0] === "" ? expected.slice(1) : expected);
+			assert.equal(actual.join("\n").match(/file-\d\.ts/g)?.length, index + 1);
+			assert.equal(part.text, source);
+		}
+		handle.assistantEnd(message);
+		const replay = new AssistantMessageComponent(message as never, true, undefined, "Thinking...", 0);
+		assert.deepEqual(replay.render(80), component.render(80));
+	} finally { handle.uninstall(); }
+});
+
 test("OMP assistant preserves visible thinking and stops hidden pulse when text becomes the tail", () => {
 	initTheme("dark", false);
 	let now = 0;
