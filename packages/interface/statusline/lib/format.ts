@@ -297,11 +297,9 @@ export function formatBranch(branch: string, iconMode: IconMode = "emoji"): Segm
 export function formatBranchDiff(stats: { additions: number; deletions: number }): SegmentContent | undefined {
 	if (stats.additions === 0 && stats.deletions === 0) return undefined;
 	return content([
-		{ text: "+", tone: "label" },
-		{ text: String(stats.additions), tone: "value" },
+		{ text: `+${stats.additions}`, tone: "success" },
 		{ text: " ", tone: "dim" },
-		{ text: "-", tone: "label" },
-		{ text: String(stats.deletions), tone: "value" },
+		{ text: `-${stats.deletions}`, tone: "error" },
 	]);
 }
 

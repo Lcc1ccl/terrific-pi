@@ -185,7 +185,8 @@ ok Read x6 · ok Bash x3 │ task 1/2 │ time 12s / 1m45s │ Ready
 
 The footer follows the active pi theme rather than maintaining separate RGB palettes:
 
-- model ids and paths use `accent`; branch names and cost use `mdHeading`
+- model ids and paths use `accent`, branch names use `text`, and cost uses `mdHeading`
+- `branchDiff` uses `success` for the entire `+N` and `error` for `-N`, including in the Widgets preview
 - normal values use `text`; labels and supporting metadata use `muted`; separators, idle state, and tertiary metadata use `dim`
 - tool status glyphs use `accent` / `success` / `error`; names stay muted and counts stay neutral
 - fast emoji uses `warning` (gold/yellow); context and quota bars stay neutral, with only high percentages colored

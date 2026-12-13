@@ -79,6 +79,18 @@ describe("editor status projection", () => {
 		assert.equal(render(27), "1234567890123456👩🏽‍💻e\u0301… │ main");
 		assert.equal(render(32), `${sessionName} │ main`);
 	});
+	it("shows the same signed branch colors in the editor and fallback footer", () => {
+		const value = config(lines({ line0: ["branch", "branchDiff"] }), { iconMode: "plain" });
+		const built = buildWidgetSegments(hudSnapshot, value);
+		const theme = { fg: (color: string, text: string) => color === "success" ? `\x1b[32m${text}\x1b[39m`
+			: color === "error" ? `\x1b[31m${text}\x1b[39m` : text };
+		for (const width of [24, 80]) {
+			const editor = renderEditorStatus(built, value, theme, width, truncateToWidth, visibleWidth);
+			assert.equal(editor, "main · \x1b[32m+12\x1b[39m \x1b[31m-3\x1b[39m");
+			assert.deepEqual(renderStatusLine(built, value, theme, width, truncateToWidth, visibleWidth, "line0"), [`  ${editor}`]);
+		}
+	});
+
 	it("uses arbitrary LINE0 order, separator, tones, and width priorities", () => {
 		const value = config(lines({
 			line0: ["tokens", "path", "model", "mode", "fast"],

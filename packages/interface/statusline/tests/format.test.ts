@@ -156,10 +156,16 @@ describe("formatBranchDiff", () => {
 		assert.equal(formatBranchDiff({ additions: 0, deletions: 0 }), undefined);
 	});
 
-	it("splits signs and numbers", () => {
-		const body = formatBranchDiff({ additions: 12, deletions: 3 });
-		assert.equal(body?.text, "+12 -3");
-		assert.deepEqual(body?.parts.filter((part) => part.tone === "label").map((part) => part.text), ["+", "-"]);
+	it("colors each signed count as a unit, including one-sided changes", () => {
+		for (const [additions, deletions] of [[12, 3], [0, 7], [8, 0]] as const) {
+			const body = formatBranchDiff({ additions, deletions });
+			assert.equal(body?.text, `+${additions} -${deletions}`);
+			assert.deepEqual(body?.parts, [
+				{ text: `+${additions}`, tone: "success" },
+				{ text: " ", tone: "dim" },
+				{ text: `-${deletions}`, tone: "error" },
+			]);
+		}
 	});
 });
 

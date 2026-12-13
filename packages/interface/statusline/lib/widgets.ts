@@ -34,7 +34,7 @@ import {
 	thinkingLevelTone,
 	type SegmentContent,
 } from "./format.ts";
-import { renderStatusLine, stripTerminalControls } from "./render.ts";
+import { type HostTheme, renderStatusLine, stripTerminalControls } from "./render.ts";
 import type {
 	RunState,
 	StatusSnapshot,
@@ -179,11 +179,12 @@ export function formatWidgetsPreviewLines(
 	lines: WidgetLines,
 	config: StatuslineConfig = DEFAULT_CONFIG,
 	width = Number.MAX_SAFE_INTEGER,
+	theme: HostTheme = { fg: (_color, text) => text },
 ): string[] {
 	const previewConfig = { ...config, lines };
 	const segments = buildWidgetSegments(PREVIEW_SNAPSHOT, previewConfig);
-	if (segments.length === 0) return ["(none)"];
-	return renderStatusLine(segments, previewConfig, { fg: (_color, text) => text }, width,
+	if (segments.length === 0) return [theme.fg("text", "(none)")];
+	return renderStatusLine(segments, previewConfig, theme, width,
 		truncateToWidth, visibleWidth, "line0").map((row) => row.trimStart());
 }
 

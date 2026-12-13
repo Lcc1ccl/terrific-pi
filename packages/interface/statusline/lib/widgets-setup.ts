@@ -131,9 +131,11 @@ export class WidgetsSetupComponent {
 			}
 		}
 
-		const previewLines = formatWidgetsPreviewLines(this.currentLines(), this.previewConfig, width);
+		const previewLines = formatWidgetsPreviewLines(this.currentLines(), this.previewConfig, width, {
+			fg: (color, text) => th.fg(color === "success" || color === "error" ? color : "text", text),
+		});
 		lines.push("", th.fg("dim", "mock:"));
-		for (const line of previewLines) lines.push(th.fg("text", `  ${line}`));
+		for (const line of previewLines) lines.push(`  ${line}`);
 		if (this.rejectMessage) lines.push("", th.fg("warning", this.rejectMessage));
 
 		this.cachedLines = lines.map((line) => visibleWidth(line) > width ? truncateToWidth(line, width) : line);

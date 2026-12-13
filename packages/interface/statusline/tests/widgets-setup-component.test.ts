@@ -88,6 +88,20 @@ it("keeps the compaction icon and count together in narrow widget previews", () 
 	}
 });
 
+it("preserves the signed branch diff colors in the widget preview", () => {
+	const configured = lines({ line0: ["branch", "branchDiff"] });
+	const component = new WidgetsSetupComponent({
+		title: "Widgets", allWidgets: ["branch", "branchDiff"], lines: configured,
+		previewConfig: { ...DEFAULT_CONFIG, lines: configured, iconMode: "plain" },
+		theme: { fg: (color, text) => color === "success" ? `\x1b[32m${text}\x1b[39m`
+			: color === "error" ? `\x1b[31m${text}\x1b[39m` : text },
+		keybindings: { matches: () => false }, onChange: () => true, done() {}, requestRender() {},
+	});
+	for (const width of [24, 80]) {
+		assert.equal(component.render(width).at(-1), "  main · \x1b[32m+12\x1b[39m \x1b[31m-3\x1b[39m");
+	}
+});
+
 it("reopens disabled widgets on their persisted lines", () => {
 	const configured = lines({ line1: ["path"] });
 	const component = new WidgetsSetupComponent({
