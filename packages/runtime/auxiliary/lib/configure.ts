@@ -821,8 +821,10 @@ export async function pickAvailableModel(
 			const lines = filteredModels.slice(start, end).map((model, offset) => {
 				const index = start + offset;
 				const details = [model.ref === currentRef ? "current" : undefined, model.name].filter(Boolean).join(" · ");
-				const label = `${index === selectedIndex ? "→" : " "} ${model.modelId}${details ? `  ${details}` : ""}`;
-				return index === selectedIndex ? theme.fg("accent", label) : label;
+				const label = `${model.modelId}${details ? `  ${details}` : ""}`;
+				if (index !== selectedIndex) return `  ${label}`;
+				const paint = `${theme.fg("accent", "→")} ${theme.fg("text", theme.bold(label))}`;
+				return typeof theme.bg === "function" ? theme.bg("selectedBg", paint) : paint;
 			});
 			if (start > 0 || end < filteredModels.length) {
 				lines.push(theme.fg("dim", `  (${selectedIndex + 1}/${filteredModels.length})`));
@@ -839,14 +841,14 @@ export async function pickAvailableModel(
 		return {
 			render: (width) => {
 				const container = new Container();
-				container.addChild(new DynamicBorder((text) => theme.fg("accent", text)));
-				container.addChild(new Text(theme.fg("accent", theme.bold(`${title}: ${provider}`)), 1, 0));
+				container.addChild(new DynamicBorder((text) => theme.fg("borderMuted", text)));
+				container.addChild(new Text(theme.fg("text", theme.bold(`${title}: ${provider}`)), 1, 0));
 				container.addChild(new Text(theme.fg("muted", "Type any part of a model ID or name, then press Enter"), 1, 0));
 				container.addChild(input);
 				container.addChild(new Spacer(1));
 				for (const line of renderModels()) container.addChild(new Text(line, 0, 0));
 				container.addChild(new Text(theme.fg("dim", hint), 1, 0));
-				container.addChild(new DynamicBorder((text) => theme.fg("accent", text)));
+				container.addChild(new DynamicBorder((text) => theme.fg("borderMuted", text)));
 				return container.render(width);
 			},
 			invalidate: () => input.invalidate?.(),

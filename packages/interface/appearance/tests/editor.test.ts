@@ -113,3 +113,44 @@ test("editor restores the border tone after colored status metadata", () => {
   assert.match(top ?? "", /^\x1b\[34m╭ \x1b\[39m\x1b\[31mtop\x1b\[39m\x1b\[34m /);
   assert.match(bottom, /\x1b\[32mbottom\x1b\[39m\x1b\[34m ╯\x1b\[39m$/);
 });
+
+test("editor keeps calm borderMuted frame for normal prompts even when host overwrites borderColor for thinking level", () => {
+  const calmTheme = {
+    ...editorTheme,
+    borderColor: (text: string) => `\x1b[90m${text}\x1b[39m`,
+  } as EditorTheme;
+  const editor = new AppearanceEditor(tui, calmTheme, keys);
+  // Simulate Pi interactive-mode assigning a bright thinkingMax border color.
+  editor.borderColor = (text: string) => `\x1b[31m${text}\x1b[39m`;
+  editor.setText("regular prompt");
+  const normal = editor.render(30).join("\n");
+  assert.match(normal, /\x1b\[90m╭/);
+  assert.doesNotMatch(normal, /\x1b\[31m╭/);
+  // Bash mode (!), including leading whitespace, still honors host borderColor.
+  editor.setText("!ls");
+  const bash = editor.render(30).join("\n");
+  assert.match(bash, /\x1b\[31m╭/);
+  editor.setText("  !ls");
+  const indentedBash = editor.render(30).join("\n");
+  assert.match(indentedBash, /\x1b\[31m╭/);
+  editor.setText("  regular prompt");
+  assert.match(editor.render(30).join("\n"), /\x1b\[90m╭/);
+});
+
+test("editor colors scroll indicators separately from borderMuted with and without LINE0/LINE1", () => {
+  const calmTheme = {
+    ...editorTheme,
+    borderColor: (text: string) => `\x1b[90m${text}\x1b[39m`,
+  } as EditorTheme;
+  const paintLabel = (text: string) => `\x1b[37m${text}\x1b[39m`;
+  const body = Array.from({ length: 30 }, (_, index) => `line ${index}`).join("\n");
+  const plainEditor = new AppearanceEditor(tui, calmTheme, keys, undefined, undefined, paintLabel);
+  plainEditor.setText(body);
+  const plainTop = plainEditor.render(48)[0] ?? "";
+  assert.match(plainTop, /\x1b\[90m─── \x1b\[39m\x1b\[37m↑ \d+ more\x1b\[39m\x1b\[90m \x1b\[39m/);
+
+  const statusEditor = new AppearanceEditor(tui, calmTheme, keys, () => "top", () => "bottom", paintLabel);
+  statusEditor.setText(body);
+  const statusTop = statusEditor.render(48)[0] ?? "";
+  assert.match(statusTop, /top.*\x1b\[90m─── \x1b\[39m\x1b\[37m↑ \d+ more\x1b\[39m\x1b\[90m \x1b\[39m/);
+});

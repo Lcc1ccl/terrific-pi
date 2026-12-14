@@ -19,6 +19,7 @@ import { formatWidgetsPreviewLines } from "./widgets.ts";
 
 export type WidgetsSetupTheme = {
 	fg(color: string, text: string): string;
+	bold?(text: string): string;
 };
 
 export type WidgetsSetupOptions = {
@@ -104,8 +105,9 @@ export class WidgetsSetupComponent {
 	render(width: number): string[] {
 		if (this.cachedLines && this.cachedWidth === width) return this.cachedLines;
 		const th = this.theme;
+		const title = th.fg("text", th.bold ? th.bold(this.title) : this.title);
 		const lines: string[] = [
-			th.fg("accent", this.title),
+			title,
 			th.fg("dim", [
 				"Space toggle",
 				"g line",
@@ -132,7 +134,8 @@ export class WidgetsSetupComponent {
 		}
 
 		const previewLines = formatWidgetsPreviewLines(this.currentLines(), this.previewConfig, width, {
-			fg: (color, text) => th.fg(color === "success" || color === "error" ? color : "text", text),
+			fg: (color, text) => th.fg(color === "dim" ? "muted" : color, text),
+			bold: th.bold ? (text) => th.bold!(text) : undefined,
 		});
 		lines.push("", th.fg("dim", "mock:"));
 		for (const line of previewLines) lines.push(`  ${line}`);

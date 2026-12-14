@@ -56,12 +56,21 @@ function splitPromptZones(lines: string[]): { lines: string[]; start: string; en
 	return { lines: clean, start: starts.join(""), end: ends.join("") };
 }
 
-function border(theme: CompatibilityTheme | undefined, value: string, heavy = false): string {
+function border(theme: CompatibilityTheme | undefined, value: string): string {
 	if (!theme) return value;
 	try {
-		return theme.fg(heavy ? "accent" : "border", heavy && theme.bold ? theme.bold(value) : value);
+		return theme.fg("borderMuted", value);
 	} catch {
 		return value;
+	}
+}
+
+function rail(theme: CompatibilityTheme | undefined): string {
+	if (!theme) return "▎";
+	try {
+		return theme.fg("accent", "▎");
+	} catch {
+		return "▎";
 	}
 }
 
@@ -87,25 +96,32 @@ function background(theme: CompatibilityTheme | undefined, value: string): strin
 	return clean;
 }
 
-function top(width: number, theme: CompatibilityTheme | undefined, heavy = false): string {
+function top(width: number, theme: CompatibilityTheme | undefined): string {
 	const inner = width - 2;
-	const label = truncateToWidth(heavy ? " ❯ You " : TITLE, inner, "");
-	const fill = (heavy ? "━" : "─").repeat(Math.max(0, inner - visibleWidth(label)));
-	return background(theme, `${border(theme, heavy ? "┏" : "╭", heavy)}${title(theme, label)}${border(theme, `${fill}${heavy ? "┓" : "╮"}`, heavy)}`);
+	const label = truncateToWidth(TITLE, inner, "");
+	const fill = "─".repeat(Math.max(0, inner - visibleWidth(label)));
+	return background(theme, `${border(theme, "╭")}${title(theme, label)}${border(theme, `${fill}╮`)}`);
 }
 
-function bottom(width: number, theme: CompatibilityTheme | undefined, heavy = false): string {
-	return background(theme, border(theme, `${heavy ? "┗" : "╰"}${(heavy ? "━" : "─").repeat(Math.max(0, width - 2))}${heavy ? "┛" : "╯"}`, heavy));
+function bottom(width: number, theme: CompatibilityTheme | undefined): string {
+	return background(theme, border(theme, `╰${"─".repeat(Math.max(0, width - 2))}╯`));
 }
 
-function body(line: string, width: number, theme: CompatibilityTheme | undefined, heavy = false): string {
+function body(line: string, width: number, theme: CompatibilityTheme | undefined): string {
 	const contentWidth = Math.max(1, width - 4);
 	const content = truncateToWidth(stripBackgroundCodes(line), contentWidth, "", true);
 	const padding = " ".repeat(Math.max(0, contentWidth - visibleWidth(content)));
-	return background(theme, `${border(theme, heavy ? "┃" : "│", heavy)} ${content}${padding} ${border(theme, heavy ? "┃" : "│", heavy)}`);
+	return background(theme, `${border(theme, "│")} ${content}${padding} ${border(theme, "│")}`);
 }
 
-/** Keep OMP user turns recognizable with a heavy, theme-owned enclosing frame. */
+function railLine(line: string, width: number, theme: CompatibilityTheme | undefined): string {
+	const contentWidth = Math.max(1, width - 3);
+	const content = truncateToWidth(stripBackgroundCodes(line), contentWidth, "", true);
+	const padding = " ".repeat(Math.max(0, contentWidth - visibleWidth(content)));
+	return background(theme, `${rail(theme)} ${content}${padding} `);
+}
+
+/** Keep OMP user turns recognizable with a calm accent left rail and lifted surface. */
 export function renderUserMessageFrame(
 	instance: unknown,
 	width: number,
@@ -127,19 +143,24 @@ export function renderUserMessageBox(
 	const safeWidth = Math.max(0, Math.floor(width));
 	if (!enabled || safeWidth < MIN_WIDTH) return original.call(instance, safeWidth);
 	try {
-		const originalLines = original.call(instance, Math.max(1, safeWidth - 4));
+		const inset = heavy ? 3 : 4;
+		const originalLines = original.call(instance, Math.max(1, safeWidth - inset));
 		if (!Array.isArray(originalLines) || originalLines.length === 0) return original.call(instance, safeWidth);
 		const zones = splitPromptZones(originalLines);
-		// Replace only native outer padding; preserve intentional blank lines inside Markdown.
 		if (heavy) {
+			// Replace only native outer padding; preserve intentional blank lines inside Markdown.
 			if (zones.lines.length && !stripVTControlCharacters(zones.lines[0]!).trim()) zones.lines.shift();
 			if (zones.lines.length && !stripVTControlCharacters(zones.lines.at(-1)!).trim()) zones.lines.pop();
+			const rendered = (zones.lines.length > 0 ? zones.lines : [""]).map((line) => railLine(line, safeWidth, theme));
+			rendered[0] = `${zones.start}${rendered[0]}`;
+			rendered[rendered.length - 1] = `${rendered.at(-1)}${zones.end}`;
+			return ["", ...rendered];
 		}
 		return [
 			"",
-			`${zones.start}${top(safeWidth, theme, heavy)}`,
-			...zones.lines.map((line) => body(line, safeWidth, theme, heavy)),
-			`${zones.end}${bottom(safeWidth, theme, heavy)}`,
+			`${zones.start}${top(safeWidth, theme)}`,
+			...zones.lines.map((line) => body(line, safeWidth, theme)),
+			`${zones.end}${bottom(safeWidth, theme)}`,
 		];
 	} catch {
 		return original.call(instance, safeWidth);

@@ -232,9 +232,9 @@ export function formatPathContent(cwd: string, iconMode: IconMode = "emoji"): Se
 	if (resolveIconMode(iconMode) !== "plain" && folder) parts.push({ text: `${folder} `, tone: "icon" });
 	if (split >= 0 && split < path.length - 1) {
 		parts.push({ text: path.slice(0, split + 1), tone: "muted" });
-		parts.push({ text: path.slice(split + 1), tone: "active", bold: true });
+		parts.push({ text: path.slice(split + 1), tone: "value", bold: true });
 	} else {
-		parts.push({ text: path, tone: "active", bold: true });
+		parts.push({ text: path, tone: "value", bold: true });
 	}
 	return content(parts);
 }
@@ -541,7 +541,9 @@ export function formatRunMetric(
 		case "runTps":
 			return content([
 				...(resolved === "plain" ? [] : [{ text: `${glyphs.speed} `, tone: "icon" as const }]),
-				{ text: view.tps === null ? "?" : `${view.tps.toFixed(1)}/s`, tone: view.tps === null ? "muted" : "active" },
+				...(view.tps === null
+					? [{ text: "?", tone: "muted" as const }]
+					: [{ text: view.tps.toFixed(1), tone: "value" as const }, { text: "/s", tone: "label" as const }]),
 			]);
 		case "runTtft":
 			return content([
@@ -574,7 +576,8 @@ export function formatRunMetric(
 			if (view.rateUsdPerMTokens === null) return undefined;
 			return content([
 				{ text: "$", tone: "label" },
-				{ text: `${view.rateUsdPerMTokens.toFixed(2)}/M`, tone: "warn" },
+				{ text: view.rateUsdPerMTokens.toFixed(2), tone: "value" },
+				{ text: "/M", tone: "label" },
 			]);
 	}
 }

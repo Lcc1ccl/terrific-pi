@@ -18,7 +18,6 @@ import { WIDGET_LINE_IDS } from "./types.ts";
 
 export type HostThemeColor =
 	| "accent"
-	| "mdHeading"
 	| "success"
 	| "error"
 	| "warning"
@@ -104,9 +103,9 @@ function hostThemeColor(accent: Accent, tone: SegmentTone = "value"): HostThemeC
 		case "model":
 			return "accent";
 		case "branch":
-			return "text";
 		case "cost":
-			return "mdHeading";
+			return "text";
+		case "bar":
 		case "label":
 		case "icon":
 		case "muted":
@@ -114,7 +113,6 @@ function hostThemeColor(accent: Accent, tone: SegmentTone = "value"): HostThemeC
 		case "dim":
 			return "dim";
 		case "value":
-		case "bar":
 			return "text";
 	}
 	return accent === "dim" ? "dim" : accent === "progress" ? "accent" : "text";
@@ -169,10 +167,10 @@ function pathParts(path: string): SegmentPart[] {
 	if (split >= 0 && split < path.length - 1) {
 		return [
 			{ text: path.slice(0, split + 1), tone: "muted" },
-			{ text: path.slice(split + 1), tone: "active", bold: true },
+			{ text: path.slice(split + 1), tone: "value", bold: true },
 		];
 	}
-	return [{ text: path, tone: "active", bold: true }];
+	return [{ text: path, tone: "value", bold: true }];
 }
 
 function leftEllipsize(text: string, width: number, measure: (text: string) => number): string {

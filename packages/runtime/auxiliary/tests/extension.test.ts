@@ -537,10 +537,31 @@ describe("auxiliary extension registration", () => {
 			assert.deepEqual(entries.map((entry) => entry.data.status), ["error", "ok"]);
 			assert.equal(entries[0]!.data.usage.totalTokens, 19827);
 			assert.equal(result.details.sourceCount, 3);
-			const render = (expanded: boolean) => tools.get("web_research").renderResult(result, { expanded }, { fg: (_: string, s: string) => s }, {}).render(120).join("\n");
+			const receiptCalls: Array<[string, string]> = [];
+			const render = (expanded: boolean) => tools.get("web_research").renderResult(result, { expanded }, {
+				fg: (color: string, s: string) => { receiptCalls.push([color, s]); return s; },
+			}, {}).render(120).join("\n");
 			assert.match(render(false), /联网研究.*3 来源.*19.8k.*2 次/);
 			assert.doesNotMatch(render(false), /three.test|unknown/);
+			assert.ok(receiptCalls.some(([c, s]) => c === "success" && s === "✓"));
+			assert.ok(receiptCalls.some(([c, s]) => c === "text" && s === "联网研究"));
+			assert.ok(receiptCalls.some(([c, s]) => c === "muted" && s === "3 来源"));
+			assert.equal(receiptCalls.some(([c, s]) => c === "success" && s.includes("3 来源")), false);
 			assert.match(render(true), /three.test[\s\S]*费用未提供/);
+
+			for (const expanded of [false, true]) {
+				const failCalls: Array<[string, string]> = [];
+				const failed = tools.get("web_research").renderResult(
+					{ content: [{ type: "text", text: "provider_error: upstream timeout" }], details: {} },
+					{ expanded },
+					{ fg: (color: string, s: string) => { failCalls.push([color, s]); return s; } },
+					{ isError: true },
+				).render(120).join("\n");
+				assert.match(failed, /✗ 联网研究失败 · provider_error/);
+				assert.ok(failCalls.some(([c, s]) => c === "error" && s === "✗"));
+				assert.ok(failCalls.some(([c, s]) => c === "text" && s === "联网研究失败"));
+				assert.equal(failCalls.some(([c, s]) => c === "error" && s.includes("联网研究失败")), false);
+			}
 		} finally {
 			if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
 			else process.env.PI_CODING_AGENT_DIR = previous;

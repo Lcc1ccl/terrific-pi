@@ -404,15 +404,16 @@ test("only a failed Edit wraps a target wider than its header", () => {
 	} finally { controller.dispose(); }
 });
 
-test("OMP edit renders a bounded file diff block", () => {
-	const plainTheme = {
-		fg(_color: string, text: string) { return text; },
+test("OMP edit renders a bounded file diff block with calm borderMuted frame and native diff tokens", () => {
+	const calls: Array<[string, string]> = [];
+	const trackingTheme = {
+		fg(color: string, text: string) { calls.push([color, text]); return text; },
 		bold(text: string) { return text; },
 	};
 	const controller = createToolRenderController({
 		isEnabled: () => true,
 		isOmpStyleEnabled: () => true,
-		getTheme: () => plainTheme,
+		getTheme: () => trackingTheme,
 		now: () => 1_000,
 	});
 	try {
@@ -433,6 +434,10 @@ test("OMP edit renders a bounded file diff block", () => {
 		assert.doesNotMatch(output, /native edit/);
 		assert.ok(lines.length <= 12, `collapsed edit grew to ${lines.length} lines`);
 		assert.ok(lines.every((line) => visibleWidth(line) <= 80));
+		assert.ok(calls.some(([c, t]) => c === "borderMuted" && t.includes("╭")));
+		assert.ok(calls.some(([c, t]) => c === "toolDiffAdded" && t.includes("+ return await refreshToken")));
+		assert.ok(calls.some(([c, t]) => c === "toolDiffRemoved" && t.includes("- return staleToken")));
+		assert.ok(calls.some(([c, t]) => c === "toolDiffContext" && t.includes("context")));
 	} finally {
 		controller.dispose();
 	}

@@ -211,7 +211,7 @@ describe("buildWidgetSegments", () => {
 			{ ...DEFAULT_CONFIG, lines: line1(["model", "path", "branch", "cost", "context"]) },
 		);
 		assert.equal(metadata.find((segment) => segment.id === "model")?.parts?.[0]?.tone, "model");
-		assert.ok(metadata.find((segment) => segment.id === "path")?.parts?.at(-1)?.tone === "active");
+		assert.ok(metadata.find((segment) => segment.id === "path")?.parts?.at(-1)?.tone === "value");
 		assert.ok(metadata.find((segment) => segment.id === "branch")?.parts?.at(-1)?.tone === "branch");
 		assert.ok(metadata.find((segment) => segment.id === "cost")?.parts?.at(-1)?.tone === "cost");
 

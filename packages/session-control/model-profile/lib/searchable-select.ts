@@ -87,10 +87,11 @@ export function selectSearchableOption(
 			for (let i = start; i < end; i++) {
 				const item = filtered[i]!;
 				const selected = i === selectedIndex;
-				const prefix = selected ? "→ " : "  ";
 				const text = selected
-					? theme.fg("accent", `${prefix}${item.label}`)
-					: `${prefix}${item.label}`;
+					? (typeof theme.bg === "function"
+						? theme.bg("selectedBg", `${theme.fg("accent", "→ ")}${theme.fg("text", theme.bold(item.label))}`)
+						: `${theme.fg("accent", "→ ")}${theme.fg("text", theme.bold(item.label))}`)
+					: `  ${item.label}`;
 				lines.push(text);
 			}
 			if (start > 0 || end < filtered.length) {
@@ -102,14 +103,14 @@ export function selectSearchableOption(
 		return {
 			render: (width) => {
 				const container = new Container();
-				container.addChild(new DynamicBorder((text: string) => theme.fg("accent", text)));
-				container.addChild(new Text(theme.fg("accent", theme.bold(title)), 1, 0));
+				container.addChild(new DynamicBorder((text: string) => theme.fg("borderMuted", text)));
+				container.addChild(new Text(theme.fg("text", theme.bold(title)), 1, 0));
 				container.addChild(input);
 				for (const line of renderList()) {
 					container.addChild(new Text(line, 0, 0));
 				}
 				container.addChild(new Text(theme.fg("dim", hint), 1, 0));
-				container.addChild(new DynamicBorder((text: string) => theme.fg("accent", text)));
+				container.addChild(new DynamicBorder((text: string) => theme.fg("borderMuted", text)));
 				return container.render(width);
 			},
 			invalidate: () => {

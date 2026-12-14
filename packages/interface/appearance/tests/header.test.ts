@@ -25,3 +25,17 @@ test("header is static, includes runtime facts and command tips, and never overf
   assert.match(wide, /\/appearance|\/model|\/reload/);
   assert.deepEqual(header.render(80), header.render(80));
 });
+
+test("header uses calm borderMuted frame and muted logo instead of accent flood", () => {
+  const calls: Array<[string, string]> = [];
+  const trackingTheme = {
+    fg: (color: string, text: string) => { calls.push([color, text]); return text; },
+    bold: (text: string) => text,
+  } as Theme;
+  const trackingCtx = { ...ctx, ui: { theme: trackingTheme } } as unknown as ExtensionContext;
+  const header = new AppearanceHeader(pi, trackingCtx, {} as TUI);
+  header.render(80);
+  assert.ok(calls.some(([c, t]) => c === "borderMuted" && t === "╭"));
+  assert.ok(calls.some(([c, t]) => c === "muted" && t.includes("███")));
+  assert.equal(calls.some(([c]) => c === "accent"), false);
+});

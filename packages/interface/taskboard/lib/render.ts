@@ -14,7 +14,7 @@ import type {
 	ToolActivity,
 } from "./types.ts";
 
-export type ProcessTone = "accent" | "success" | "dim" | "muted" | "error" | "warning";
+export type ProcessTone = "accent" | "borderMuted" | "success" | "dim" | "muted" | "error" | "warning" | "text";
 
 export interface ProcessTheme {
 	fg(color: ProcessTone, text: string): string;
@@ -29,7 +29,7 @@ interface ToolResultLike {
 const STATUS_META: Record<ProcessStatus, { symbol: string; label: string; tone: ProcessTone }> = {
 	running: { symbol: "●", label: "Running", tone: "accent" },
 	waiting: { symbol: "·", label: "Waiting", tone: "muted" },
-	blocked: { symbol: "!", label: "Blocked", tone: "error" },
+	blocked: { symbol: "!", label: "Blocked", tone: "warning" },
 	completed: { symbol: "✓", label: "Done", tone: "success" },
 	interrupted: { symbol: "!", label: "Interrupted", tone: "warning" },
 };
@@ -154,18 +154,28 @@ function formatTokenPair(usage: { input: number; output: number }): string {
 	return `↑${formatTokens(usage.input)} ↓${formatTokens(usage.output)}`;
 }
 
-function compactHeading(snapshot: ProcessSnapshot, current: ProcessStep, width: number, elapsed?: number): string {
-	const title = `▸ ${snapshot.title}`;
+function compactHeading(snapshot: ProcessSnapshot, current: ProcessStep, width: number, theme: ProcessTheme, elapsed?: number): string {
+	const prefix = "▸ ";
+	const title = `${prefix}${snapshot.title}`;
 	const phase = snapshot.phase ? `阶段 ${snapshot.phase.index} · ` : "";
 	const count = stepCount(snapshot, current);
 	let suffix = ` · ${phase}步骤 ${count}`;
 	if (width < 48 || visibleWidth(title + suffix) > width) suffix = ` · ${phase}${count}`;
 	if (snapshot.phase && visibleWidth(title + suffix) > width) suffix = ` · 阶段${snapshot.phase.index} · ${count}`;
 	if (visibleWidth(suffix) + 5 > width) suffix = ` · ${count}`;
-	if (visibleWidth(suffix) + 3 > width) return truncateToWidth(title, width, "…");
+	if (visibleWidth(suffix) + 3 > width) {
+		const clipped = truncateToWidth(snapshot.title, Math.max(0, width - visibleWidth(prefix)), "…");
+		return `${theme.fg("muted", prefix)}${theme.fg("text", clipped)}`;
+	}
 	const timer = elapsed !== undefined && width >= 48 ? ` · ${formatElapsed(elapsed)}` : "";
-	if (visibleWidth(title + suffix + timer) <= width) return title + suffix + timer;
-	return truncateToWidth(title, width - visibleWidth(suffix), "…") + suffix;
+	const styleSuffix = (raw: string) => raw.split(" · ").map((part, index) =>
+		index === 0 ? theme.fg("muted", part) : `${theme.fg("dim", " · ")}${theme.fg("muted", part)}`,
+	).join("");
+	if (visibleWidth(title + suffix + timer) <= width) {
+		return `${theme.fg("muted", prefix)}${theme.fg("text", snapshot.title)}${styleSuffix(suffix + timer)}`;
+	}
+	const fittedTitle = truncateToWidth(snapshot.title, Math.max(0, width - visibleWidth(prefix) - visibleWidth(suffix)), "…");
+	return `${theme.fg("muted", prefix)}${theme.fg("text", fittedTitle)}${styleSuffix(suffix)}`;
 }
 
 function compactAction(snapshot: ProcessSnapshot, current: ProcessStep): string {
@@ -207,11 +217,19 @@ function compactLines(state: TaskboardRenderState, width: number, theme: Process
 	const action = goalIsAction
 		? state.goal?.status === "active" ? `本阶段已完成，${goal}` : goal
 		: compactAction(snapshot, current);
-	const goalTone = state.goal?.status === "paused" || state.goal?.status === "budget_limited" ? "warning" : "success";
-	const tone = goalIsAction ? goalTone : STATUS_META[snapshot.status].tone;
+	const goalAlert = state.goal?.status === "paused" || state.goal?.status === "budget_limited";
+	const goalTone: ProcessTone = goalAlert ? "warning" : "muted";
+	const fittedAction = fitFact(action, width, action);
+	const actionLine = goalIsAction
+		? (goalAlert ? theme.bold(theme.fg("warning", fittedAction)) : theme.fg("muted", fittedAction))
+		: snapshot.status === "blocked" || snapshot.status === "interrupted"
+			? theme.bold(theme.fg("warning", fittedAction))
+			: snapshot.status === "running"
+				? theme.fg("text", fittedAction)
+				: theme.fg("muted", fittedAction);
 	const lines = [
-		compactHeading(snapshot, current, width, elapsed),
-		theme.bold(theme.fg(tone, fitFact(action, width, action))),
+		compactHeading(snapshot, current, width, theme, elapsed),
+		actionLine,
 	];
 	const failure = running && state.activityMode === "full" && toolFailure(state.activity);
 	if (goal && !goalIsAction) lines.push(theme.fg(goalTone, `  ${goal}`));
@@ -236,17 +254,21 @@ function boxRow(content: string, width: number, theme: ProcessTheme): string {
 	const innerWidth = width - 2;
 	const body = truncateToWidth(content, innerWidth);
 	const padding = " ".repeat(Math.max(0, innerWidth - visibleWidth(body)));
-	return `${theme.fg("dim", "│")}${body}${padding}${theme.fg("dim", "│")}`;
+	return `${theme.fg("borderMuted", "│")}${body}${padding}${theme.fg("borderMuted", "│")}`;
 }
 
 function boxBorder(kind: "top" | "section" | "bottom", width: number, theme: ProcessTheme, label = ""): string {
 	if (width < 2) return truncateToWidth(label, width);
 	const [left, right] = kind === "top" ? ["╭", "╮"] : kind === "bottom" ? ["╰", "╯"] : ["├", "┤"];
 	const innerWidth = width - 2;
-	const labelContent = kind === "section" && label ? `─ ${label} ` : "";
-	const content = truncateToWidth(labelContent, innerWidth);
-	const fill = "─".repeat(Math.max(0, innerWidth - visibleWidth(content)));
-	return theme.fg("dim", `${left}${content}${fill}${right}`);
+	if (kind === "section" && label) {
+		const prefix = truncateToWidth("─ ", innerWidth);
+		const labelText = truncateToWidth(`${label} `, Math.max(0, innerWidth - visibleWidth(prefix)));
+		const fill = "─".repeat(Math.max(0, innerWidth - visibleWidth(prefix) - visibleWidth(labelText)));
+		return `${theme.fg("borderMuted", `${left}${prefix}`)}${theme.fg("muted", labelText)}${theme.fg("borderMuted", `${fill}${right}`)}`;
+	}
+	const fill = "─".repeat(Math.max(0, innerWidth));
+	return theme.fg("borderMuted", `${left}${fill}${right}`);
 }
 
 function hasObservedTelemetry(metric: ProcessStepTelemetry | undefined): metric is ProcessStepTelemetry {
@@ -324,26 +346,51 @@ function pastPhase(item: ProcessSnapshot): string {
 	return `✓ ${phaseLabel(item)} · ${item.title} · ${item.verification ?? item.update ?? ""}`;
 }
 
+function styleStepRow(step: ProcessStep, metrics: string, width: number, theme: ProcessTheme): string {
+	const symbol = stepSymbol(step);
+	const left = step.status === "done"
+		? ` ${theme.fg("success", symbol)} ${theme.fg("muted", step.text)}`
+		: step.status === "active"
+			? ` ${theme.fg("accent", symbol)} ${theme.bold(theme.fg("text", step.text))}`
+			: step.status === "failed"
+				? ` ${theme.fg("error", symbol)} ${theme.fg("error", step.text)}`
+				: ` ${theme.fg("muted", `${symbol} ${step.text}`)}`;
+	return alignColumns(left, theme.fg("muted", metrics), Math.max(0, width));
+}
+
 function smallPanel(state: TaskboardRenderState, width: number, budget: number, theme: ProcessTheme): string[] {
 	const snapshot = state.snapshot!;
 	const status = goalStatus(state) || (snapshot.status === "running" ? "" : STATUS_META[snapshot.status].label);
 	const progress = stepCount(snapshot);
-	const lines = [`▾ ${[status, phaseLabel(snapshot), progress, snapshot.title].filter(Boolean).join(" ")}`];
+	const metaParts = [status, phaseLabel(snapshot), progress].filter(Boolean).join(" ");
+	const heading = `${theme.fg("muted", "▾ ")}${metaParts ? `${theme.fg("muted", metaParts)} ` : ""}${theme.fg("text", snapshot.title)}`;
+	const lines = [heading];
 	const facts = detailLine(snapshot);
-	if (facts && snapshot.status !== "running") lines.push(theme.bold(fitFact(facts, width, snapshot.blocker ?? snapshot.update ?? snapshot.verification ?? facts)));
+	if (facts && snapshot.status !== "running") {
+		const rawFact = fitFact(facts, width, snapshot.blocker ?? snapshot.update ?? snapshot.verification ?? facts);
+		lines.push(snapshot.status === "blocked" || snapshot.status === "interrupted"
+			? theme.bold(theme.fg("warning", rawFact))
+			: theme.fg("muted", rawFact));
+	}
 	const items = snapshot.steps.map(step => ({
 		priority: step.status === "active" || step.status === "failed" ? 0 : step.status === "pending" ? 2 : 3,
-		text: `${stepSymbol(step)} ${step.text}`,
+		text: step.status === "done"
+			? `${theme.fg("success", stepSymbol(step))} ${theme.fg("muted", step.text)}`
+			: step.status === "active"
+				? `${theme.fg("accent", stepSymbol(step))} ${theme.bold(theme.fg("text", step.text))}`
+				: step.status === "failed"
+					? `${theme.fg("error", stepSymbol(step))} ${theme.fg("error", step.text)}`
+					: theme.fg("muted", `${stepSymbol(step)} ${step.text}`),
 	}));
 	const previous = state.history ?? [];
-	if (previous.length) items.push({ priority: 1, text: `  ${pastPhase(previous[0]!)}` });
+	if (previous.length) items.push({ priority: 1, text: theme.fg("muted", `  ${pastPhase(previous[0]!)}`) });
 	const hidden = Math.max(0, previous.length - 1);
 	const available = budget - lines.length;
 	const count = items.length + hidden > available ? Math.max(0, available - 1) : items.length;
 	const selected = new Set([...items].sort((a, b) => a.priority - b.priority).slice(0, count));
 	for (const item of items) if (selected.has(item)) lines.push(item.text);
 	const more = items.length + hidden - count;
-	if (more) lines.push(fitFact(`… 另有 ${more} 项 · /taskboard inspect`, width, "… /taskboard inspect"));
+	if (more) lines.push(theme.fg("muted", fitFact(`… 另有 ${more} 项 · /taskboard inspect`, width, "… /taskboard inspect")));
 	return fit(lines, width);
 }
 
@@ -361,9 +408,12 @@ function detailPanelLines(
 	const currentMetric = telemetryForStep(snapshot, state.telemetry, current);
 	const totalElapsed = formatElapsed(totalElapsedMs(state.telemetry, state.now));
 	const currentElapsed = formatElapsed(stepElapsedMs(currentMetric, state.now));
-	const fact = (label: string, text: string) => fitFact(`${label}: ${text}`, width - 2, text);
+	const fact = (label: string, text: string, tone: ProcessTone = "text", strong = false) => {
+		const raw = fitFact(`${label}: ${text}`, width - 2, text);
+		return strong ? theme.bold(theme.fg(tone, raw)) : theme.fg(tone, raw);
+	};
 	const items: PanelItem[] = [
-		{ kind: "detail", order: 10, priority: 6, text: ` Time: total ${totalElapsed}${current ? ` · current ${currentElapsed}` : ""}` },
+		{ kind: "detail", order: 10, priority: 6, text: theme.fg("muted", ` Time: total ${totalElapsed}${current ? ` · current ${currentElapsed}` : ""}`) },
 		...(current ? [{ kind: "detail" as const, order: 11, priority: 6, text: fact("Current", current.text) }] : []),
 		...snapshot.steps.map((step, index) => ({
 			kind: "step" as const,
@@ -372,28 +422,24 @@ function detailPanelLines(
 				? 2
 				: step.status === "pending" ? 4 : 5,
 			status: step.status,
-			text: alignColumns(
-				` ${stepSymbol(step)} ${step.text}`,
-				taskMetrics(state.telemetry?.steps[index], state.now, width),
-				Math.max(0, width - 2),
-			),
+			text: styleStepRow(step, taskMetrics(state.telemetry?.steps[index], state.now, width), width - 2, theme),
 		})),
-		...(snapshot.blocker ? [{ kind: "detail" as const, order: 30, priority: 1, text: fact("Need", snapshot.blocker) }] : []),
-		...(snapshot.verification ? [{ kind: "detail" as const, order: 31, priority: 3, text: fact("Verification", snapshot.verification) }] : []),
-		...(snapshot.update ? [{ kind: "detail" as const, order: 32, priority: 3, text: fact("Update", snapshot.update) }] : []),
+		...(snapshot.blocker ? [{ kind: "detail" as const, order: 30, priority: 1, text: fact("Need", snapshot.blocker, "warning", true) }] : []),
+		...(snapshot.verification ? [{ kind: "detail" as const, order: 31, priority: 3, text: fact("Verification", snapshot.verification, "muted") }] : []),
+		...(snapshot.update ? [{ kind: "detail" as const, order: 32, priority: 3, text: fact("Update", snapshot.update, "muted") }] : []),
 		...(snapshot.artifacts.length > 0 ? [{
 			kind: "detail" as const,
 			order: 33,
 			priority: 5,
-			text: ` Artifacts: ${snapshot.artifacts.map((artifact) => artifact.label).join(" · ")}`,
+			text: theme.fg("muted", ` Artifacts: ${snapshot.artifacts.map((artifact) => artifact.label).join(" · ")}`),
 		}] : []),
 		...(state.history ?? []).slice(0, maxPanelLines).map((item, i) => ({
-			kind: "detail" as const, order: 34 + i / 100, priority: i === 0 ? 3 : 5, text: ` ${pastPhase(item)}`,
+			kind: "detail" as const, order: 34 + i / 100, priority: i === 0 ? 3 : 5, text: theme.fg("muted", ` ${pastPhase(item)}`),
 		})),
-		{ kind: "runtime", order: 40, priority: 6, text: ` ${runtimeLine(state.telemetry)}` },
+		{ kind: "runtime", order: 40, priority: 6, text: theme.fg("muted", ` ${runtimeLine(state.telemetry)}`) },
 	];
 	const activity = state.activityMode === "off" ? undefined : detailedActivity(state);
-	if (activity) items.push({ kind: "runtime", order: 41, priority: 6, text: ` ${activity}` });
+	if (activity) items.push({ kind: "runtime", order: 41, priority: 6, text: theme.fg("muted", ` ${activity}`) });
 
 	const boundedLines = Number.isInteger(maxPanelLines)
 		? Math.max(8, Math.min(20, Math.trunc(maxPanelLines)))
@@ -412,8 +458,15 @@ function detailPanelLines(
 	const hidden = items.filter((item) => !selected.includes(item));
 
 	const lines = [boxBorder("top", width, theme)];
-	const header = [theme.bold("▾ Taskboard"), goalStatus(state) || meta.label, phaseLabel(snapshot), progress, snapshot.title];
-	lines.push(boxRow(` ${header.filter(Boolean).join(" · ")}`, width, theme));
+	const statusText = goalStatus(state) || meta.label;
+	const headerParts = [
+		theme.fg("text", theme.bold("▾ Taskboard")),
+		theme.fg(meta.tone, statusText),
+		...(phaseLabel(snapshot) ? [theme.fg("muted", phaseLabel(snapshot))] : []),
+		theme.fg("muted", progress),
+		theme.fg("text", snapshot.title),
+	];
+	lines.push(boxRow(` ${headerParts.join(theme.fg("dim", " · "))}`, width, theme));
 	let taskSection = false;
 	let runtimeSection = false;
 	for (const item of selected) {
@@ -427,7 +480,7 @@ function detailPanelLines(
 		}
 		lines.push(boxRow(item.text, width, theme));
 	}
-	if (hidden.length > 0) lines.push(boxRow(` ${hiddenPanelSummary(hidden)}`, width, theme));
+	if (hidden.length > 0) lines.push(boxRow(theme.fg("muted", ` ${hiddenPanelSummary(hidden)}`), width, theme));
 	lines.push(boxBorder("bottom", width, theme));
 	return lines;
 }

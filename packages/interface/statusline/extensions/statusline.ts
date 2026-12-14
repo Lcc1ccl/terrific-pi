@@ -464,14 +464,14 @@ export default function statusline(pi: ExtensionAPI) {
 								const key = (binding: "tui.input.submit" | "tui.select.cancel", fallback: string) =>
 									displayKey(keybindings.getKeys?.(binding)[0] ?? fallback);
 								const container = new Container();
-								container.addChild(new DynamicBorder((text) => theme.fg("accent", text)));
-								container.addChild(new Text(theme.fg("accent", theme.bold(title))));
+								container.addChild(new DynamicBorder((text) => theme.fg("borderMuted", text)));
+								container.addChild(new Text(theme.fg("text", theme.bold(title))));
 								const input = new Input();
 								input.setValue(initialValue);
 								input.focused = true;
 								container.addChild(input);
 								container.addChild(new Text(theme.fg("dim", `${key("tui.input.submit", "enter")} submit · ${key("tui.select.cancel", "escape")} cancel`), 1, 0));
-								container.addChild(new DynamicBorder((text) => theme.fg("accent", text)));
+								container.addChild(new DynamicBorder((text) => theme.fg("borderMuted", text)));
 								return {
 									render: (width) => container.render(width),
 									invalidate: () => container.invalidate(),

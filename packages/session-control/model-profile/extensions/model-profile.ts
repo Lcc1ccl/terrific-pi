@@ -144,12 +144,16 @@ export function selectTuiOption(
 			...(settings.directChoice ? ["0-9 direct"] : []),
 			`${keys("tui.select.cancel", "escape")} ${settings.cancelAction}`,
 		].join(" · ");
+		const selectedBg = (text: string) => typeof theme.bg === "function" ? theme.bg("selectedBg", text) : text;
+		const selectedText = (text: string) => selectedBg(text.startsWith("→ ")
+			? `${theme.fg("accent", "→ ")}${theme.fg("text", theme.bold(text.slice(2)))}`
+			: theme.fg("text", theme.bold(text)));
 		const list = new SelectList(
 			options.map((value) => ({ value, label: value })),
 			Math.min(options.length, 10),
 			{
-				selectedPrefix: (text) => theme.fg("accent", text),
-				selectedText: (text) => theme.fg("accent", text),
+				selectedPrefix: (text) => selectedBg(theme.fg("accent", text)),
+				selectedText,
 				description: (text) => theme.fg("muted", text),
 				scrollInfo: (text) => theme.fg("dim", text),
 				noMatch: (text) => theme.fg("warning", text),
@@ -168,11 +172,11 @@ export function selectTuiOption(
 		return {
 			render: (width) => {
 				const container = new Container();
-				container.addChild(new DynamicBorder((text: string) => theme.fg("accent", text)));
-				container.addChild(new Text(theme.fg("accent", theme.bold(title)), 1, 0));
+				container.addChild(new DynamicBorder((text: string) => theme.fg("borderMuted", text)));
+				container.addChild(new Text(theme.fg("text", theme.bold(title)), 1, 0));
 				container.addChild(list);
 				container.addChild(new Text(theme.fg("dim", hint), 1, 0));
-				container.addChild(new DynamicBorder((text: string) => theme.fg("accent", text)));
+				container.addChild(new DynamicBorder((text: string) => theme.fg("borderMuted", text)));
 				return container.render(width);
 			},
 			invalidate: () => list.invalidate(),

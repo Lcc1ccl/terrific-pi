@@ -76,7 +76,7 @@ type ReviewKey = "tui.select.up" | "tui.select.down" | "tui.select.pageUp" | "tu
 
 export function reviewPanel(
 	rows: string[], height: () => number,
-	theme: { fg(color: "accent" | "text" | "error" | "success", text: string): string; bold(text: string): string },
+	theme: { fg(color: "accent" | "borderMuted" | "muted" | "text" | "error" | "success", text: string): string; bold(text: string): string },
 	matches: (data: string, action: ReviewKey) => boolean, refresh: () => void, close: () => void,
 ) {
 	let offset = 0;
@@ -109,7 +109,8 @@ export function reviewPanel(
 			offset = Math.max(0, Math.min(offset, content.length - page));
 			const position = content.length > page ? ` · ${offset + 1}-${Math.min(offset + page, content.length)}/${content.length}` : "";
 			const title = truncateToWidth(` Changes${position} `, width - 2, "…");
-			const top = `╭${theme.bold(title)}${"─".repeat(width - 2 - visibleWidth(title))}╮`;
+			const border = (value: string) => theme.fg("borderMuted", value);
+			const top = `${border("╭")}${theme.fg("text", theme.bold(title))}${border(`${"─".repeat(width - 2 - visibleWidth(title))}╮`)}`;
 			const lines = content.slice(offset, offset + page).map(line => {
 				const text = truncateToWidth(line, inside, "…");
 				let body = theme.fg(/^(Failed:|Invalid )/.test(line) ? "error" : "text", text);
@@ -119,9 +120,9 @@ export function reviewPanel(
 						+ theme.fg("text", text.slice(1, text.length - stats.length))
 						+ stats.replace(/[+-]\d+/g, stat => theme.fg(stat.startsWith("+") ? "success" : "error", stat));
 				}
-				return `│ ${body}${" ".repeat(inside - visibleWidth(text))} │`;
+				return `${border("│")} ${body}${" ".repeat(inside - visibleWidth(text))} ${border("│")}`;
 			});
-			return [theme.fg("accent", top), ...lines, theme.fg("accent", `╰${"─".repeat(width - 2)}╯`)];
+			return [top, ...lines, border(`╰${"─".repeat(width - 2)}╯`)];
 		},
 		handleInput(data: string) {
 			if (matches(data, "tui.select.cancel")) return close();

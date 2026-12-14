@@ -14,6 +14,7 @@
     "LICENSE",
     "README.md",
     "config/examples",
+    "themes",
     "scripts",
     "packages/interface/statusline/extensions",
     "packages/interface/statusline/lib",
@@ -51,6 +52,10 @@
       "./packages/session-control/model-profile/extensions/model-profile.ts",
       "./packages/runtime/auxiliary/extensions/auxiliary.ts",
       "./packages/runtime/btw/extensions/btw.ts"
+    ],
+    "themes": [
+      "./themes/ink-paper-dark.json",
+      "./themes/ink-paper-light.json"
     ]
   },
   "terrificPi": {

@@ -488,7 +488,7 @@ function renderBlock(
 	const lines = [bar("╭", "╮", header)];
 	for (let sectionIndex = 0; sectionIndex < sections.length; sectionIndex += 1) {
 		const section = sections[sectionIndex]!;
-		if (section.label) lines.push(bar("├", "┤", section.label));
+		if (section.label) lines.push(bar("├", "┤", color(theme, "muted", section.label)));
 		for (const raw of section.lines) {
 			const content = truncateToWidth(raw, innerWidth, "…");
 			lines.push(`${border("│")} ${content}${" ".repeat(Math.max(0, innerWidth - visibleWidth(content)))} ${border("│")}`);
@@ -528,11 +528,11 @@ function genericBlock(
 	const marker = live
 		? color(theme, "accent", SPINNER[Math.floor(Math.max(0, elapsed) / 200) % SPINNER.length] ?? "⠋")
 		: state.isError ? color(theme, "error", "✗") : color(theme, "success", "◆");
-	const header = `${marker} ${label}${elapsed > 0 ? ` · ${formatDuration(elapsed)}` : ""}`;
+	const header = `${marker} ${strong(theme, label)}${elapsed > 0 ? color(theme, "muted", ` · ${formatDuration(elapsed)}`) : ""}`;
 	const body = live
 		? [color(theme, "dim", "Running…")]
-		: state.isError ? [safeError(state.result)] : safePreviewLines(state.result, previewLines);
-	return renderBlock(header, [{ lines: body }], width, theme, state.isError ? "error" : live ? "accent" : "dim");
+		: state.isError ? [safeError(state.result)] : safePreviewLines(state.result, previewLines).map((line) => color(theme, "toolOutput", line));
+	return renderBlock(header, [{ lines: body }], width, theme, "borderMuted");
 }
 
 function listBlock(
@@ -574,10 +574,11 @@ function editBlock(
 		?? (live ? [color(theme, "dim", "Preparing preview…")] : safePreviewLines(state.result, 1));
 	const hidden = Math.max(0, body.length - DIFF_PREVIEW_LINES);
 	body = body.slice(0, DIFF_PREVIEW_LINES).map((line) => sourceLines ? redactDisplay(line, true).trimEnd() : line).map((line) => {
-		if (line.startsWith("+") && !line.startsWith("+++")) return color(theme, "success", line);
-		if (line.startsWith("-") && !line.startsWith("---")) return color(theme, "error", line);
-		if (line.startsWith("@@")) return color(theme, "accent", line);
-		return line;
+		if (!sourceLines) return state.isError ? line : color(theme, "toolOutput", line);
+		if (line.startsWith("+") && !line.startsWith("+++")) return color(theme, "toolDiffAdded", line);
+		if (line.startsWith("-") && !line.startsWith("---")) return color(theme, "toolDiffRemoved", line);
+		if (line.startsWith("@@")) return color(theme, "muted", line);
+		return color(theme, "toolDiffContext", line);
 	});
 	if (hidden > 0) body.push(color(theme, "dim", `… ${hidden} more lines`));
 	// Reserve the frame and label padding (╭─── … ╮) before fitting a failed target.
@@ -591,8 +592,8 @@ function editBlock(
 			body.unshift(...wrapTextWithAnsi(file, width - 4));
 		}
 	}
-	if (elapsed > 0) header += ` · ${formatDuration(elapsed)}`;
-	return renderBlock(header, [{ lines: body }], width, theme, state.isError ? "error" : live ? "accent" : "dim");
+	if (elapsed > 0) header += color(theme, "muted", ` · ${formatDuration(elapsed)}`);
+	return renderBlock(header, [{ lines: body }], width, theme, "borderMuted");
 }
 
 function bashBlock(
@@ -611,17 +612,20 @@ function bashBlock(
 		: state.isError ? color(theme, "error", "✗") : color(theme, "success", "◆");
 	const exit = exitCode(state.result);
 	const meta = [elapsed > 0 ? formatDuration(elapsed) : "", exit !== undefined ? `exit ${exit}` : ""].filter(Boolean).join(" · ");
-	const header = `${marker} Bash${meta ? ` · ${meta}` : ""}`;
+	const header = `${marker} ${strong(theme, "Bash")}${meta ? color(theme, "muted", ` · ${meta}`) : ""}`;
 	const sections: BlockSection[] = [{ lines: [`$ ${command}`] }];
 	if (!live) {
 		const allOutput = textOutput(state.result)
 			.split(/\r?\n/)
 			.filter((line) => line.trim().length > 0);
-		const output = allOutput.slice(-OUTPUT_PREVIEW_LINES).map((line) => redactDisplay(line, true).trimEnd());
+		const output = allOutput.slice(-OUTPUT_PREVIEW_LINES).map((line) => {
+			const clean = redactDisplay(line, true).trimEnd();
+			return state.isError ? clean : color(theme, "toolOutput", clean);
+		});
 		if (allOutput.length > output.length) output.unshift(color(theme, "dim", `… ${allOutput.length - output.length} earlier lines`));
 		sections.push({ label: "Output", lines: output.length > 0 ? output : [color(theme, "dim", "(no output)")] });
 	}
-	return renderBlock(header, sections, width, theme, state.isError ? "error" : live ? "accent" : "dim");
+	return renderBlock(header, sections, width, theme, "borderMuted");
 }
 
 function searchBlock(
@@ -642,11 +646,11 @@ function searchBlock(
 	const marker = live
 		? color(theme, "accent", SPINNER[Math.floor(Math.max(0, elapsed) / 200) % SPINNER.length] ?? "⠋")
 		: state.isError ? color(theme, "error", "✗") : "⌕";
-	const header = `${marker} Search: ${pattern}${meta}${elapsed > 0 ? ` · ${formatDuration(elapsed)}` : ""}`;
+	const header = `${marker} Search: ${pattern}${meta ? color(theme, "muted", meta) : ""}${elapsed > 0 ? color(theme, "muted", ` · ${formatDuration(elapsed)}`) : ""}`;
 	const body = live
 		? [color(theme, "dim", explorationTarget(state))]
-		: state.isError ? [safeError(state.result)] : safePreviewLines(state.result, SEARCH_PREVIEW_LINES);
-	return renderBlock(header, [{ lines: body }], width, theme, state.isError ? "error" : live ? "accent" : "dim");
+		: state.isError ? [safeError(state.result)] : safePreviewLines(state.result, SEARCH_PREVIEW_LINES).map((line) => color(theme, "toolOutput", line));
+	return renderBlock(header, [{ lines: body }], width, theme, "borderMuted");
 }
 
 function readTree(
@@ -677,13 +681,13 @@ function readTree(
 	const lines = [`${marker} ${strong(theme, "Read")} (${members.length})${elapsed > 0 ? color(theme, "dim", ` · ${formatDuration(elapsed)}`) : ""}`];
 	for (let index = 0; index < rows.length; index += 1) {
 		const row = rows[index]!;
-		const connector = index === rows.length - 1 ? "└─" : "├─";
+		const connector = color(theme, "borderMuted", index === rows.length - 1 ? "└─ " : "├─ ");
 		if (typeof row === "string") {
-			lines.push(`${connector} ${color(theme, "dim", row)}`);
+			lines.push(`${connector}${color(theme, "dim", row)}`);
 			continue;
 		}
 		const status = row.isError ? `${color(theme, "error", "✗")} ` : !terminal(row) ? `${color(theme, "accent", "…")} ` : "";
-		lines.push(`${connector} ${status}${displayPath(pathArg(row.args), row.cwd)}`);
+		lines.push(`${connector}${status}${displayPath(pathArg(row.args), row.cwd)}`);
 	}
 	return { representative, lines };
 }

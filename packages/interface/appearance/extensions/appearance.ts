@@ -62,6 +62,7 @@ export default function appearance(pi: ExtensionAPI): void {
         keybindings,
         (width) => statusSource?.render("line0", width) ?? "",
         (width) => statusSource?.render("line1", width) ?? "",
+        (text) => editorUi?.theme.fg("muted", text) ?? text,
       );
     };
 

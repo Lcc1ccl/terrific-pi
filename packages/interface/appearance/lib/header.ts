@@ -16,8 +16,8 @@ const FINAL_LOGO = [
 
 function border(left: string, label: string, right: string, width: number, paint: (text: string) => string): string {
   if (width <= 1) return truncateToWidth(left, width, "");
-  const middle = label ? `── ${label} ` : "";
-  return `${paint(left)}${paint(middle)}${paint("─".repeat(Math.max(0, width - 2 - visibleWidth(middle))))}${paint(right)}`;
+  const middle = label ? `${paint("── ")}${label}${paint(" ")}` : "";
+  return `${paint(left)}${middle}${paint("─".repeat(Math.max(0, width - 2 - visibleWidth(middle))))}${paint(right)}`;
 }
 
 function boxed(content: string, width: number, paint: (text: string) => string): string {
@@ -44,9 +44,10 @@ export class AppearanceHeader implements Component {
 
   render(width: number): string[] {
     const theme = this.ctx.ui.theme;
-    const paint = (text: string) => theme.fg("accent", text);
+    const frame = (text: string) => theme.fg("borderMuted", text);
     const muted = (text: string) => theme.fg("muted", text);
-    if (width < 24) return [truncateToWidth(paint(`Pi v${VERSION}`), width, "")];
+    const heading = (text: string) => theme.fg("text", theme.bold(text));
+    if (width < 24) return [truncateToWidth(`${heading("Pi")} ${muted(`v${VERSION}`)}`, width, "")];
 
     const model = this.ctx.model?.id
       ? `${this.ctx.model.provider ? `${this.ctx.model.provider}/` : ""}${this.ctx.model.id}`
@@ -57,16 +58,16 @@ export class AppearanceHeader implements Component {
     const inner = width - 2;
     const rightWidth = useTips ? Math.min(24, Math.max(16, Math.floor(inner * 0.3))) : 0;
     const leftWidth = useTips ? inner - rightWidth - 3 : inner;
-    const left = [...FINAL_LOGO.map((line) => center(paint(line), leftWidth)), center(theme.bold("Let's build something great"), leftWidth), ...facts.map((line) => center(line, leftWidth))];
-    const right = [paint(theme.bold("Commands")), ...this.tips.map(muted)];
-    const lines = [border("╭", `${paint("Pi")} v${VERSION}`, "╮", width, paint)];
+    const left = [...FINAL_LOGO.map((line) => center(muted(line), leftWidth)), center(heading("Let's build something great"), leftWidth), ...facts.map((line) => center(line, leftWidth))];
+    const right = [heading("Commands"), ...this.tips.map(muted)];
+    const lines = [border("╭", `${heading("Pi")} ${muted(`v${VERSION}`)}`, "╮", width, frame)];
     for (let index = 0; index < left.length; index++) {
       const content = useTips
-        ? `${padRight(left[index] ?? "", leftWidth)} ${paint("│")} ${padRight(right[index - 2] ?? "", rightWidth)}`
+        ? `${padRight(left[index] ?? "", leftWidth)} ${frame("│")} ${padRight(right[index - 2] ?? "", rightWidth)}`
         : padRight(left[index] ?? "", leftWidth);
-      lines.push(boxed(content, width, paint));
+      lines.push(boxed(content, width, frame));
     }
-    lines.push(border("╰", "", "╯", width, paint));
+    lines.push(border("╰", "", "╯", width, frame));
     return lines.map((line) => truncateToWidth(line, width, ""));
   }
 

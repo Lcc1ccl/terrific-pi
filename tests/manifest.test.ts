@@ -18,6 +18,11 @@ const EXTENSIONS = [
 	"./packages/runtime/btw/extensions/btw.ts",
 ];
 
+const THEMES = [
+	"./themes/ink-paper-dark.json",
+	"./themes/ink-paper-light.json",
+];
+
 function readJson(path: string): Record<string, any> {
 	return JSON.parse(readFileSync(path, "utf8"));
 }
@@ -27,9 +32,10 @@ test("core root manifest exposes exactly the three approved domains", () => {
 	assert.equal(manifest.name, "terrific-pi");
 	assert.equal(manifest.version, "0.2.2");
 	assert.deepEqual(manifest.pi?.extensions, EXTENSIONS);
+	assert.deepEqual(manifest.pi?.themes, THEMES);
 	assert.equal(manifest.pi?.skills, undefined);
 	assert.equal(manifest.pi?.subagents, undefined);
-	for (const relative of EXTENSIONS) {
+	for (const relative of [...EXTENSIONS, ...THEMES]) {
 		assert.equal(existsSync(join(ROOT, relative)), true, `missing resource: ${relative}`);
 	}
 });
@@ -63,7 +69,7 @@ test("npm tarball contains every declared extension entry", () => {
 		encoding: "utf8",
 	});
 	const packedPaths = new Set(JSON.parse(output)[0].files.map((file: { path: string }) => file.path));
-	for (const entry of EXTENSIONS) {
+	for (const entry of [...EXTENSIONS, ...THEMES]) {
 		assert.equal(packedPaths.has(entry.replace(/^\.\//, "")), true, `missing from tarball: ${entry}`);
 	}
 	assert.equal(

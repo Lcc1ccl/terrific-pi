@@ -387,7 +387,7 @@ describe("responsive fitting", () => {
 		assert.ok(calls.some(([color, text]) => color === "thinkingHigh" && text === " high"));
 		assert.ok(calls.some(([color, text]) => color === "muted" && text.includes("")));
 		assert.ok(calls.some(([color, text]) => color === "muted" && text === "/home/user/"));
-		assert.ok(calls.some(([color, text]) => color === "accent" && text === "proj"));
+		assert.ok(calls.some(([color, text]) => color === "text" && text === "proj"));
 		assert.ok(calls.some(([color, text]) => color === "text" && text === "main"));
 		assert.ok(calls.some(([color, text]) => color === "muted" && text === "$"));
 		assert.ok(calls.some(([color, text]) => color === "muted" && text === "Ready"));

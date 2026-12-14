@@ -445,6 +445,27 @@ describe("formatTaskboardLines", () => {
 	it("hides all output in off mode", () => {
 		assert.deepEqual(formatTaskboardLines(state({ viewMode: "off" }), 100, plainTheme), []);
 	});
+
+	it("uses calm borderMuted frames, warning for blockers, and recessed muted text for completed steps", () => {
+		const calls: Array<[string, string]> = [];
+		const bolds: string[] = [];
+		const trackingTheme: ProcessTheme = {
+			fg: (color, text) => { calls.push([color, text]); return text; },
+			bold: (text) => { bolds.push(text); return text; },
+		};
+		formatTaskboardLines(state({ snapshot: snapshot({ status: "completed", steps: snapshot().steps.map((s) => ({ ...s, status: "done" as const })), verification: "Checks passed" }) }), 80, trackingTheme);
+		assert.equal(bolds.length, 0);
+		assert.ok(calls.some(([c, t]) => c === "muted" && t.includes("Checks passed")));
+
+		calls.length = 0;
+		bolds.length = 0;
+		formatTaskboardLines(state({ expanded: true, snapshot: snapshot({ status: "blocked", blocker: "Choose palette" }) }), 100, trackingTheme);
+		assert.ok(calls.some(([c, t]) => c === "borderMuted" && t.includes("╭")));
+		assert.ok(calls.some(([c, t]) => c === "warning" && t.includes("Blocked")));
+		assert.ok(calls.some(([c, t]) => c === "muted" && t === "Inspect naming"));
+		assert.ok(calls.some(([c, t]) => c === "accent" && t === "●"));
+		assert.ok(bolds.includes("Apply changes"));
+	});
 });
 
 describe("formatToolResultLines", () => {

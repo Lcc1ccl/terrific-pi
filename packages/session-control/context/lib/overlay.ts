@@ -127,11 +127,12 @@ export class TextOverlay implements Focusable {
 		if (this.scroll > maxScroll) this.scroll = maxScroll;
 
 		const row = (content: string) =>
-			th.fg("border", "│") + padVisible(truncateVisible(content, inner), inner) + th.fg("border", "│");
+			th.fg("borderMuted", "│") + padVisible(truncateVisible(content, inner), inner) + th.fg("borderMuted", "│");
 
 		const lines: string[] = [];
-		lines.push(th.fg("border", `╭${"─".repeat(inner)}╮`));
-		lines.push(row(` ${th.fg("accent", this.title)}`));
+		lines.push(th.fg("borderMuted", `╭${"─".repeat(inner)}╮`));
+		const heading = typeof th.bold === "function" ? th.bold(this.title) : this.title;
+		lines.push(row(` ${th.fg("text", heading)}`));
 		lines.push(row(""));
 
 		const slice = this.body.slice(this.scroll, this.scroll + maxBody);
@@ -145,7 +146,7 @@ export class TextOverlay implements Focusable {
 		lines.push(row(""));
 		const footer = overflows ? `Up/Down scroll · ${this.footer}` : this.footer;
 		lines.push(row(` ${th.fg("dim", footer)}`));
-		lines.push(th.fg("border", `╰${"─".repeat(inner)}╯`));
+		lines.push(th.fg("borderMuted", `╰${"─".repeat(inner)}╯`));
 		return lines;
 	}
 }

@@ -71,3 +71,35 @@ it("wraps menu navigation, labels cancel scope, and safely ignores an empty list
 	assert.equal(empty, undefined);
 	assert.equal(customCalls, 0);
 });
+
+it("colors the selected arrow with accent inside selectedBg and uses borderMuted borders", async () => {
+	const fgCalls: Array<[string, string]> = [];
+	const bgCalls: Array<[string, string]> = [];
+	const ctx = {
+		mode: "tui",
+		ui: {
+			select: async () => undefined,
+			custom: async (factory: any) => new Promise<string | undefined>((resolve) => {
+				const component = factory(
+					{ requestRender() {} },
+					{
+						fg: (color: string, text: string) => { fgCalls.push([color, text]); return text; },
+						bg: (color: string, text: string) => { bgCalls.push([color, text]); return text; },
+						bold: (text: string) => text,
+					},
+					createKeybindings(),
+					resolve,
+				);
+				component.render(80);
+				component.handleInput("\x1b[B");
+				component.render(80);
+				component.handleInput("\x1b");
+			}),
+		},
+	};
+	await selectMenu(ctx as never, "Test menu", ["first", "second"]);
+	assert.ok(fgCalls.some(([c, t]) => c === "borderMuted" && t.includes("─")));
+	assert.ok(fgCalls.some(([c, t]) => c === "accent" && t === "→ "));
+	assert.ok(fgCalls.some(([c, t]) => c === "text" && t.trim() === "second"));
+	assert.ok(bgCalls.some(([c, t]) => c === "selectedBg" && t.includes("→ second")));
+});

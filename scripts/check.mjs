@@ -7,6 +7,7 @@ const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const resources = [
 	...(manifest.pi?.extensions ?? []),
 	...(manifest.pi?.skills ?? []),
+	...(manifest.pi?.themes ?? []),
 ];
 for (const resource of resources) {
 	if (!existsSync(join(root, resource))) throw new Error(`missing package resource: ${resource}`);

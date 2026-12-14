@@ -17,7 +17,7 @@ This document is the current capability map for the core `terrific-pi` distribut
 | Runtime | auxiliary | `/aux`, `aux_summarize`, `web_research`, `git_finalize` | Bounded side-model routes and canonical usage |
 | Runtime | btw | `/btw` | Isolated no-tool side-channel Q&A |
 
-The root Pi manifest loads exactly these ten extension entries.
+The root Pi manifest loads these ten extension entries and ships the `ink-paper-dark` / `ink-paper-light` theme pair (`themes/`).
 
 ## Ownership Contracts
 
@@ -33,7 +33,7 @@ The root Pi manifest loads exactly these ten extension entries.
 
 Dedicated status keys are not duplicated into generic progress. Presentation's OMP profile is display-only: it does not own root TUI, terminal/session/provider streaming, themes, statusline, working indicators, tool execution, permissions, sandboxing, or model context. Runtime code has no cross-component source imports; integrations use Pi status, events, and session entries. While Appearance owns the editor, Statusline `LINE0` renders at its top-left and `LINE1` at its bottom-right through the versioned bridge; `LINE2`-`LINE4` remain footer rows. Without an active Appearance editor owner, all five lines fall back to the footer in order. Auxiliary usage remains Auxiliary-owned and is never merged into Statusline main-session totals.
 
-OMP user messages use a complete bold accent-colored heavy-line frame with a `❯ You` title when `userMessageBox` is enabled. Native Markdown renders at the inset width; outer padding is replaced while internal blank lines, theme background and OSC prompt zones are preserved. Disabling the setting restores the native band. This is Presentation-owned and does not alter Appearance or the global theme.
+OMP user messages use a single-column accent left rail (`▎`) on the theme's `userMessageBg` surface when `userMessageBox` is enabled. Native Markdown renders at the inset width; outer padding is replaced while internal blank lines, theme background and OSC prompt zones are preserved. Disabling the setting restores the native band. Structured OMP tool blocks retain their rounded frames with calm `borderMuted` borders and native `toolDiff*` / `toolOutput` tokens. Appearance keeps its rounded editor frame and `LINE0`/`LINE1` bridge with a calm `borderMuted` border for normal prompts (retaining host border coloring for `!` bash mode). This is surface-owned and does not alter the global theme.
 
 Presentation leaves `process_update`, `subagent`, and `subagent_wait` on their native renderers so their owners retain live status and compact result behavior. In particular, async launch instructions are not repackaged into an OMP input-like card.
 
@@ -43,7 +43,7 @@ Statusline context text and bars use occupied tokens divided by the current regi
 
 ## Configuration
 
-Statusline uses the host theme for its visual hierarchy: the model and final path component are bold accent anchors, reasoning keeps its native thinking color, and the cost amount uses `mdHeading` (gold in Tokyo Night). Parent paths, icons, units, currency symbols, idle state, and progress text are secondary; branch names and ordinary values are neutral. Fast icons retain the bright `warning` color (gold in Tokyo Night) as an enabled-mode indicator; the plain-text label stays secondary. Git diff signs remain visible without alarm colors. Block context bars and usage warning thresholds are unchanged. Non-minimal input/output totals form one space-separated group. This is a rendering-only policy: saved widget placement, Appearance ownership, and the editor bridge are unchanged; other themes retain their own hues.
+Statusline uses the host theme for its visual hierarchy: the model and final path component are bold accent anchors, reasoning keeps its native thinking color, and cost, settled TPS, and cost-rate numbers stay neutral (`text`) rather than borrowing heading, active, or warning hues. Parent paths, icons, units, currency symbols, idle state, filled bar blocks, and progress text are secondary (`muted`); separators and empty bar slots are `dim`; branch names and ordinary values are neutral. Fast icons retain the bright `warning` color as an enabled-mode indicator; the plain-text label stays secondary. Git diff signs remain visible without alarm colors. Block context bars (`[████░░░░]`) and usage warning thresholds (70%/90%) are unchanged. Non-minimal input/output totals form one space-separated group. This is a rendering-only policy: saved widget placement, Appearance ownership, and the editor bridge are unchanged; other themes retain their own hues.
 
 | File | Sections or data |
 |---|---|

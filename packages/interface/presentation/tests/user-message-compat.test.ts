@@ -15,32 +15,30 @@ const OSC_A = "\x1b]133;A\x07";
 const OSC_B = "\x1b]133;B\x07";
 const OSC_C = "\x1b]133;C\x07";
 
-test("OMP heavy frame preserves native Markdown, widths and markers across themes and toggles", () => {
+test("OMP left rail preserves native Markdown, widths and markers across themes and toggles", () => {
 	for (const name of ["dark", "light"] as const) {
 		initTheme(name, false);
 		const message = new UserMessageComponent("中文输入 **重点**\n\n[link](https://example.com)\n\n```ts\nconst value = 1;\n```", undefined, 0);
 		const native = UserMessageComponent.prototype.render;
 		const calls: string[] = [];
-		const theme = { fg(color: string, text: string) { calls.push(color); return text; }, bold: (text: string) => { calls.push(`bold:${text}`); return `\x1b[1m${text}\x1b[22m`; } };
+		const theme = { fg(color: string, text: string) { calls.push(`${color}:${text}`); return text; }, bold: (text: string) => { calls.push(`bold:${text}`); return `\x1b[1m${text}\x1b[22m`; } };
 		for (const width of [7, 8, 40, 80, 120]) {
 			const expected = native.call(message, width);
 			const actual = renderUserMessageFrame(message, width, native, theme, true);
 			if (width >= 8) {
 				const plain = actual.map(stripVTControlCharacters).filter(Boolean);
-				assert.match(plain[0]!, /^┏.*┓$/);
-				assert.match(plain.at(-1)!, /^┗━+┛$/);
-				assert.ok(plain.slice(1, -1).every(line => line.startsWith("┃ ") && line.endsWith(" ┃")));
-				const nativeBody = native.call(message, width - 4).map(stripVTControlCharacters).slice(1, -1);
-				assert.deepEqual(plain.slice(1, -1).map(line => line.slice(2, -2).trimEnd()), nativeBody.map(line => line.trimEnd()));
+				assert.ok(plain.every(line => line.startsWith("▎ ") && line.endsWith(" ")));
+				assert.ok(plain.every(line => !line.includes("┏") && !line.includes("┗") && !line.includes("❯ You")));
+				const nativeBody = native.call(message, width - 3).map(stripVTControlCharacters).slice(1, -1);
+				assert.deepEqual(plain.map(line => line.slice(2, -1).trimEnd()), nativeBody.map(line => line.trimEnd()));
 			}
 			assert.ok(actual.every(line => visibleWidth(line) <= width));
 			for (const marker of [OSC_A, OSC_B, OSC_C]) assert.equal(occurrences(actual, marker), occurrences(expected, marker));
 			assert.deepEqual(renderUserMessageFrame(message, width, native, theme, false), expected);
 			if (width < 8) assert.deepEqual(actual, expected);
 		}
-		assert.ok(calls.includes("accent"));
-		assert.ok(calls.includes("bold:┃"));
-		assert.ok(calls.includes("bold:┏"));
+		assert.ok(calls.includes("accent:▎"));
+		assert.equal(calls.some((call) => call.startsWith("bold:┏") || call.startsWith("bold:┃")), false);
 	}
 });
 
@@ -59,7 +57,7 @@ function occurrences(lines: string[], marker: string): number {
 	return lines.join("").split(marker).length - 1;
 }
 
-test("OMP profile surrounds the user message with a bold complete frame", () => {
+test("OMP profile marks user messages with a single accent left rail and lifted surface", () => {
 	initTheme("dark", false);
 	const original = UserMessageComponent.prototype.render;
 	const handle = installPresentationCompatibility({
@@ -76,12 +74,10 @@ test("OMP profile surrounds the user message with a bold complete frame", () => 
 		const message = new UserMessageComponent("native shaded prompt", undefined, 0);
 
 		const lines = message.render(40);
-		assert.match(stripVTControlCharacters(lines[1]!), /┏ ❯ You ━+┓/);
 		assert.equal(visibleWidth(lines[1]!), 40);
 		const plain = lines.map(stripVTControlCharacters).join("\n");
-		assert.match(plain, /native shaded prompt/);
-		assert.match(plain, /┃ .*native shaded prompt.* ┃/);
-		assert.match(plain, /┗━+┛/);
+		assert.match(plain, /^▎ native shaded prompt/m);
+		assert.doesNotMatch(plain, /┏|┗|❯ You/);
 		assert.equal(occurrences(lines, OSC_A), 1);
 		assert.equal(occurrences(lines, OSC_B), 1);
 	} finally {

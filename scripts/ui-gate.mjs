@@ -1,8 +1,8 @@
 // Offline Pi integration gate. Run from the checkout on macOS with pi, tmux and Swift.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { visibleWidth } from '@earendil-works/pi-tui';
@@ -15,6 +15,10 @@ const socket = `terrific-gate-${process.pid}`;
 const config = join(dir, 'tmux.conf');
 writeFileSync(config, 'set -g extended-keys on\nset -g extended-keys-format csi-u\nset -g default-terminal tmux-256color\nset -s set-clipboard off\n');
 mkdirSync(join(dir, 'fixtures'));
+mkdirSync(join(dir, 'themes'));
+for (const file of ['ink-paper-dark.json', 'ink-paper-light.json']) {
+  copyFileSync(join(root, 'themes', file), join(dir, 'themes', file));
+}
 const tmux = (...args) => execFileSync('tmux', ['-L', socket, '-f', config, ...args], { encoding: 'utf8' });
 const report = { head: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), cases: [], focus: [], tableCopy: [], contrast: [] };
 const sizes = [[48, 16], [60, 20], [71, 24], [72, 24], [120, 40], [80, 24]];
@@ -23,7 +27,7 @@ const editDir = 'packages/interface/presentation/lib/compat/';
 const editFiles = ['tool-render.ts', 'index.ts'];
 const shots = [];
 
-function fixture(path, scenario) {
+function fixture(path, scenario, maxModel = false) {
   const time = Date.now();
   const timestamp = new Date(time).toISOString();
   const entries = [{ type: 'session', id: crypto.randomUUID(), version: 3, timestamp, cwd: dir }];
@@ -31,8 +35,15 @@ function fixture(path, scenario) {
   const message = (role, fields) => append({ type: 'message', message: { role, timestamp: time, ...fields } });
   const custom = (customType, data) => append({ type: 'custom', customType, data });
   const usage = { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, totalTokens: 20, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
-  const assistant = (content, stopReason = 'stop') => message('assistant', { api: 'openai-responses', provider: 'openai', model: 'gpt-5', content, usage, stopReason });
+  const modelMeta = maxModel
+    ? { api: 'anthropic-messages', provider: 'anthropic', model: 'claude-opus-4-6' }
+    : { api: 'openai-responses', provider: 'openai', model: 'gpt-5' };
+  const assistant = (content, stopReason = 'stop') => message('assistant', { ...modelMeta, content, usage, stopReason });
   const text = text => [{ type: 'text', text }];
+  if (maxModel) {
+    append({ type: 'model_change', provider: 'anthropic', modelId: 'claude-opus-4-6' });
+    append({ type: 'thinking_level_change', thinkingLevel: 'max' });
+  }
   message('user', { content: text('Check date formats · 检查日期格式') });
   assistant(text(Array.from({ length: 60 }, (_, i) => `Line ${100 + i} · history`).join('\n\n')));
   message('user', { content: text('Update the calendar · 调整日期显示') });
@@ -51,9 +62,14 @@ function fixture(path, scenario) {
           { text: '网站', status: 'pending' }, { text: '独立核验', status: 'pending' }],
       } });
     }
-    for (const [name, details] of [['web_research', { sourceCount: 4, tokens: 19827 }], ['aux_summarize', { chunks: 3 }]]) {
-      assistant([{ type: 'toolCall', name, id: name, arguments: {} }], 'toolUse');
-      message('toolResult', { toolName: name, toolCallId: name, isError: false, details, content: text('Expanded receipt only') });
+    for (const [name, details, isError, bodyText] of [
+      ['web_research', { sourceCount: 4, tokens: 19827 }, false, 'Expanded receipt only'],
+      ['aux_summarize', { chunks: 3 }, false, 'Expanded receipt only'],
+      ...(maxModel && scenario === 'phase' ? [['web_research', {}, true, 'provider_error: upstream timeout']] : []),
+    ]) {
+      const callId = `${name}-${isError ? 'err' : 'ok'}`;
+      assistant([{ type: 'toolCall', name, id: callId, arguments: {} }], 'toolUse');
+      message('toolResult', { toolName: name, toolCallId: callId, isError, details, content: text(bodyText) });
     }
   } else if (scenario === 'edits') {
     assistant(editFiles.map(file => ({ type: 'toolCall', id: file, name: 'edit', arguments: { path: editDir + file } })), 'toolUse');
@@ -82,15 +98,19 @@ function fixture(path, scenario) {
 
 async function check(theme, scenario, mode) {
   const empty = scenario === 'empty';
+  const inkPaper = theme.startsWith('ink-paper-');
   const path = join(dir, 'fixtures', `${mode}-${theme}-${scenario}.jsonl`);
-  fixture(path, scenario);
-  writeFileSync(join(dir, 'settings.json'), JSON.stringify({ tuiMode: mode, theme, quietStartup: true }));
+  fixture(path, scenario === 'polish' ? 'normal' : scenario, inkPaper);
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({
+    tuiMode: mode, theme, quietStartup: true,
+    ...(inkPaper ? { defaultProvider: 'anthropic', defaultModel: 'claude-opus-4-6', defaultThinkingLevel: 'max' } : {}),
+  }));
   writeFileSync(join(dir, 'terrific.json'), JSON.stringify({ appearance: { enabled: true, settingsLanguage: 'en', header: false, editor: true } }));
   writeFileSync(join(dir, 'statusline.json'), JSON.stringify({ iconMode: 'plain' }));
   const extensions = ['statusline', 'appearance', 'taskboard', 'presentation'].flatMap(name => ['-e', join(root, `packages/interface/${name}/extensions/${name}.ts`)]);
   if (scenario === 'phase' && process.env.PI_GATE_GOAL) extensions.push('-e', process.env.PI_GATE_GOAL);
   extensions.push('-e', join(root, 'packages/runtime/auxiliary/extensions/auxiliary.ts'));
-  tmux('new-session', '-d', '-s', 'gate', '-c', dir, '-x', '80', '-y', '24', 'env', `PI_CODING_AGENT_DIR=${dir}`, 'COLORTERM=truecolor', 'OPENAI_API_KEY=offline-fixture', 'pi', '--offline', '--no-approve', '--no-context-files', '--no-mcp', '--no-skills', '--no-extensions', ...extensions, '--session', path);
+  tmux('new-session', '-d', '-s', 'gate', '-c', dir, '-x', '80', '-y', '24', 'env', `PI_CODING_AGENT_DIR=${dir}`, 'COLORTERM=truecolor', 'OPENAI_API_KEY=offline-fixture', 'ANTHROPIC_API_KEY=offline-fixture', 'pi', '--offline', '--no-approve', '--no-context-files', '--no-mcp', '--no-skills', '--no-extensions', ...extensions, '--session', path);
   const screen = () => tmux('capture-pane', '-pt', 'gate');
   const key = (...keys) => tmux('send-keys', '-t', 'gate', ...keys);
   const wait = async (pattern, absent = false) => {
@@ -159,12 +179,40 @@ async function check(theme, scenario, mode) {
   try {
     await wait(/Calendar ready for review/);
     await delay(200);
+    if (inkPaper) {
+      await wait(/claude-opus-4-6 max/);
+    }
+    if (scenario === 'polish') {
+      shot('polish-max');
+      key('  !ls');
+      await wait(/!ls/);
+      shot('bash-indented');
+      key('C-u');
+      await wait(/!ls/, true);
+      key('/presentation', 'Enter');
+      await wait(/Presentation configuration/);
+      key('Down');
+      await delay(120);
+      shot('menu');
+      key('Escape');
+      await wait(/Presentation configuration/, true);
+      for (let chunk = 0; chunk < 3; chunk++) {
+        const lines = Array.from({ length: 8 }, (_, i) => `Long draft line ${String(chunk * 8 + i + 1).padStart(2, '0')}`);
+        tmux('set-buffer', '--', lines.join('\n') + (chunk < 2 ? '\n' : ''));
+        tmux('paste-buffer', '-p', '-t', 'gate');
+        await delay(80);
+      }
+      await wait(/↑ \d+ more/);
+      shot('long-input');
+      return;
+    }
     if (scenario === 'phase' || scenario === 'continued') {
       const first = scenario === 'phase';
       const reason = first ? /目标继续/ : /确认每个附件上限20MB或50MB/;
       const initial = await wait(reason);
       assert.match(initial, /联网研究.*4 来源.*19.8k/);
       assert.match(initial, /摘要.*3 分块/);
+      if (inkPaper && first) assert.match(initial, /✗ 联网研究失败 · provider_error/);
       assert.doesNotMatch(initial, /Expanded receipt only|unknown|✓ Done/);
       checkFocus(scenario);
       for (const width of [28, 32, 40, 48, 60, 72, 80, 120]) for (const height of [14, 24]) {
@@ -317,6 +365,13 @@ for (const theme of ['dark', 'light']) {
   await check(theme, 'empty', 'fullscreen');
   await check(theme, 'edits', 'fullscreen');
 }
+for (const theme of ['ink-paper-dark', 'ink-paper-light']) {
+  await check(theme, 'phase', 'fullscreen');
+  await check(theme, 'normal', 'fullscreen');
+  await check(theme, 'empty', 'fullscreen');
+  await check(theme, 'edits', 'fullscreen');
+  await check(theme, 'polish', 'fullscreen');
+}
 await check('dark', 'continued', 'regular');
 await check('dark', 'normal', 'regular');
 // tmux supplies the composited terminal cells, including the truecolor SGR runs.
@@ -326,11 +381,25 @@ function luminance(rgb) {
 }
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 function decode(shot) {
-  const dark = shot.theme === 'dark';
-  const ink = dark ? [229, 229, 231] : [0, 0, 0];
-  const paper = dark ? [0, 0, 0] : [255, 255, 255];
+  const palette = {
+    dark: { ink: [229, 229, 231], paper: [0, 0, 0] },
+    light: { ink: [0, 0, 0], paper: [255, 255, 255] },
+    'ink-paper-dark': {
+      ink: [216, 214, 207], paper: [20, 21, 23],
+      muted: [164, 167, 174], borderMuted: [51, 55, 64], thinkingMax: [212, 163, 99], bashMode: [130, 179, 141],
+      accent: [127, 166, 201], selectedBg: [37, 40, 48], error: [207, 122, 120],
+    },
+    'ink-paper-light': {
+      ink: [38, 37, 34], paper: [246, 244, 238],
+      muted: [83, 80, 73], borderMuted: [203, 198, 185], thinkingMax: [133, 83, 16], bashMode: [50, 105, 68],
+      accent: [54, 98, 138], selectedBg: [226, 222, 211], error: [163, 64, 64],
+    },
+  }[shot.theme];
+  const { ink, paper } = palette;
+  const sameRgb = (a, b) => a && b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
   let fg = ink, bg = paper, bold = false;
   let minimum = Infinity, marker = Infinity;
+  let sawMax = false, sawCalmEditorBorder = false, sawPathLeafText = false, sawModelAccent = false, sawBashBorder = false, sawAccentArrow = false, sawFailedGlyphError = false, sawFailedTitleText = false, sawMutedScroll = false;
   assert.ok(shot.rows.length <= shot.height);
   const rows = shot.rows.map(row => {
     const text = stripVTControlCharacters(row);
@@ -356,13 +425,37 @@ function decode(shot) {
         }
         continue;
       }
+      if (palette.borderMuted) {
+        if (shot.view === 'polish-max') {
+          if (text.includes(basename(dir)) && part.includes('╭') && sameRgb(fg, palette.borderMuted)) sawCalmEditorBorder = true;
+          if (text.includes(basename(dir)) && part.includes(basename(dir)) && bold && sameRgb(fg, ink)) sawPathLeafText = true;
+          if (text.includes('claude-opus-4-6 max') && part.includes('claude-opus-4-6') && bold && sameRgb(fg, palette.accent)) sawModelAccent = true;
+          if (text.includes('claude-opus-4-6 max') && part.includes('max') && sameRgb(fg, palette.thinkingMax)) sawMax = true;
+        }
+        if (shot.view === 'bash-indented' && text.includes(basename(dir)) && part.includes('╭') && sameRgb(fg, palette.bashMode)) {
+          sawBashBorder = true;
+        }
+        if (shot.view === 'long-input' && /↑ \d+ more/.test(text) && /↑|\d+|more/.test(part) && sameRgb(fg, palette.muted)) {
+          sawMutedScroll = true;
+        }
+        if (shot.view === 'menu' && part.includes('→') && sameRgb(fg, palette.accent) && sameRgb(bg, palette.selectedBg)) {
+          sawAccentArrow = true;
+        }
+        if (shot.view === 'phase' && text.includes('联网研究失败')) {
+          if (part.includes('✗') && sameRgb(fg, palette.error)) sawFailedGlyphError = true;
+          if (part.includes('联网研究失败') && sameRgb(fg, ink)) sawFailedTitleText = true;
+        }
+      }
       const measure = /^(phase|continued)/.test(shot.view) ? /▸|▾|联网研究|摘要|附件|本阶段|目标继续|首轮检查|✓ |○ |● |taskboard inspect/.test(text) :
+        shot.view === 'long-input' ? /↑ \d+ more/.test(text) :
+        shot.view === 'menu' ? /Presentation configuration|→ |navigate/.test(text) :
+        shot.view === 'polish-max' || shot.view === 'bash-indented' ? /claude-opus-4-6 max|▎/.test(text) :
         isReview ? (review >= 0 && x > review && x < shot.width - 2 && text.includes(' │')) :
-        /Search formatDate|src\/clock.ts · src|Read failed|date-picker|▸ Date format|请选择日期格式|Files 28 changed|✗ Edit:|Could not find the exact text/.test(text);
+        /▎|Search formatDate|src\/clock.ts · src|Read failed|date-picker|▸ Date format|请选择日期格式|Files 28 changed|✗ Edit:|Could not find the exact text/.test(text);
       const a = luminance(fg), b = luminance(bg);
       const ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
       if (measure && /[\p{L}\d]/u.test(part)) minimum = Math.min(minimum, ratio);
-      if (measure && /[•✗◆!▸▾✓]/u.test(part)) marker = Math.min(marker, ratio);
+      if (measure && /[•✗◆!▸▾✓▎→]/u.test(part)) marker = Math.min(marker, ratio);
       for (const { segment } of graphemes.segment(part)) {
         const width = visibleWidth(segment);
         runs.push({ x, width, part: segment, fg, bg, bold });
@@ -374,10 +467,29 @@ function decode(shot) {
   });
   assert.ok(Number.isFinite(minimum) && minimum >= 4.5, `${shot.label}: ${minimum}`);
   if (shot.view === 'transcript' || shot.view === 'failures' || shot.view === 'edits') assert.ok(Number.isFinite(marker) && marker >= 3, `${shot.label}: ${marker}`);
+  if (palette.borderMuted) {
+    if (shot.view === 'polish-max') {
+      assert.ok(sawCalmEditorBorder, `${shot.label}: expected borderMuted on editor top rail at max thinking`);
+      assert.ok(sawPathLeafText, `${shot.label}: expected bold text RGB on path tail`);
+      assert.ok(sawModelAccent, `${shot.label}: expected bold accent RGB on model name`);
+      assert.ok(sawMax, `${shot.label}: expected thinkingMax RGB on claude-opus-4-6 max`);
+    }
+    if (shot.view === 'bash-indented') assert.ok(sawBashBorder, `${shot.label}: expected bashMode RGB on indented !ls`);
+    if (shot.view === 'long-input') assert.ok(sawMutedScroll, `${shot.label}: expected muted RGB on scroll indicator ↑ N more`);
+    if (shot.view === 'menu') assert.ok(sawAccentArrow, `${shot.label}: expected accent → on selectedBg in menu`);
+    if (shot.view === 'phase') {
+      assert.ok(sawFailedGlyphError, `${shot.label}: expected error RGB on ✗ in failed receipt`);
+      assert.ok(sawFailedTitleText, `${shot.label}: expected failed receipt title in text color`);
+    }
+  }
+  if (palette.borderMuted && ['polish-max', 'bash-indented', 'long-input', 'menu', 'phase'].includes(shot.view)) {
+    report.verified = [...new Set([...(report.verified ?? []), `${shot.theme}:${shot.view}`])];
+  }
   report.contrast.push({ state: shot.label, minRatio: Number(minimum.toFixed(2)), ...(Number.isFinite(marker) ? { marker: Number(marker.toFixed(2)) } : {}) });
   return { label: shot.label, rows, paper, width: shot.width, height: shot.height };
 }
 const cells = shots.map(decode);
+assert.equal(report.verified?.length, 10, `expected all 10 ink-paper RGB checks to execute: ${JSON.stringify(report.verified)}`);
 execFileSync('swift', ['scripts/ui-sheet.swift', join(out, 'ui-contact-sheet.png')], { input: JSON.stringify(cells) });
 writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2));
 console.log(`${report.cases.length} viewports; ${shots.length} frames; contrast`, report.contrast);

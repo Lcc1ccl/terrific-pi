@@ -71,3 +71,16 @@ test("review scrolls within the viewport, wraps long paths and closes via config
 	panel.handleInput("tui.select.cancel");
 	assert.ok(closed);
 });
+
+test("review panel paints all four border edges consistently with borderMuted", () => {
+	const calls: Array<[string, string]> = [];
+	const panel = reviewPanel(["1 changed · this request", "", "M  src/a.ts  +2 -1"], () => 12, {
+		fg: (c, s) => { calls.push([c, s]); return s; },
+		bold: s => s,
+	}, () => false, () => {}, () => {});
+	panel.render(48);
+	assert.ok(calls.some(([c, s]) => c === "borderMuted" && s === "╭"));
+	assert.ok(calls.some(([c, s]) => c === "borderMuted" && s === "│"));
+	assert.ok(calls.some(([c, s]) => c === "borderMuted" && s.startsWith("╰")));
+	assert.equal(calls.some(([c, s]) => c === "accent" && (s.includes("╭") || s.includes("╰"))), false);
+});
