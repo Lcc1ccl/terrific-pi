@@ -105,8 +105,9 @@ it("preserves real statusline theme tones in the widget preview while keeping di
 		const rendered = component.render(width);
 		assert.ok(rendered.includes("  main · \x1b[32m+12\x1b[39m \x1b[31m-3\x1b[39m"));
 	}
-	assert.ok(calls.some(([c, t]) => c === "accent" && t === "model"));
+	assert.ok(calls.some(([c, t]) => c === "text" && t === "model"));
 	assert.ok(calls.some(([c, t]) => c === "thinkingHigh" && t === " high"));
+	assert.ok(calls.some(([c, t]) => c === "dim" && t === " · "));
 });
 
 it("reopens disabled widgets on their persisted lines", () => {

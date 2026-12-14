@@ -811,7 +811,7 @@ export async function pickAvailableModel(
 			selectedIndex = (selectedIndex + direction + filteredModels.length) % filteredModels.length;
 		};
 		const renderModels = (): string[] => {
-			if (filteredModels.length === 0) return [theme.fg("warning", "  No matching models")];
+			if (filteredModels.length === 0) return [theme.fg("muted", "  No matching models")];
 			const maxVisible = 10;
 			const start = Math.max(0, Math.min(
 				selectedIndex - Math.floor(maxVisible / 2),

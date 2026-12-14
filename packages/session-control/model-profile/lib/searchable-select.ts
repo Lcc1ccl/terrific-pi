@@ -76,7 +76,7 @@ export function selectSearchableOption(
 
 		const renderList = (): string[] => {
 			if (filtered.length === 0) {
-				return [theme.fg("warning", "  No matching models")];
+				return [theme.fg("muted", "  No matching models")];
 			}
 			const start = Math.max(
 				0,

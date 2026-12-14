@@ -173,7 +173,7 @@ describe("buildWidgetSegments", () => {
 			lines: line1(["fast", "progress"]),
 		});
 		assert.deepEqual(active.map((segment) => segment.text), ["", "task 1/2"]);
-		assert.equal(active[0]?.parts?.[0]?.tone, "warn");
+		assert.equal(active[0]?.parts?.[0]?.tone, "fast");
 
 		const inactive = buildWidgetSegments(
 			{ ...baseSnapshot, fast: undefined },
@@ -235,7 +235,7 @@ describe("buildWidgetSegments", () => {
 			["ASK", "dim"],
 			["PLAN", "muted"],
 			["EDIT", "value"],
-			["AUTO", "thinkingLow"],
+			["AUTO", "value"],
 		] as const) {
 			const [segment] = buildWidgetSegments(
 				{ ...baseSnapshot, mode },

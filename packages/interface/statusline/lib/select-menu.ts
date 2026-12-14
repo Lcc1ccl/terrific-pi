@@ -36,7 +36,7 @@ export function selectMenu(
 				selectedText,
 				description: (text) => theme.fg("muted", text),
 				scrollInfo: (text) => theme.fg("dim", text),
-				noMatch: (text) => theme.fg("warning", text),
+				noMatch: (text) => theme.fg("muted", text),
 			},
 		);
 		let selectedIndex = 0;

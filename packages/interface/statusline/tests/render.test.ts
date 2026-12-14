@@ -383,7 +383,7 @@ describe("responsive fitting", () => {
 		const theme = { fg(color: string, text: string) { calls.push([color, text]); return text; } };
 		const value = config(lines({ line1: ["model", "path", "branch", "cost", "state"] }));
 		renderStatusLine(buildWidgetSegments(hudSnapshot, value), value, theme, 200, (text) => text);
-		assert.ok(calls.some(([color, text]) => color === "accent" && text === "gpt-5"));
+		assert.ok(calls.some(([color, text]) => color === "text" && text === "gpt-5"));
 		assert.ok(calls.some(([color, text]) => color === "thinkingHigh" && text === " high"));
 		assert.ok(calls.some(([color, text]) => color === "muted" && text.includes("")));
 		assert.ok(calls.some(([color, text]) => color === "muted" && text === "/home/user/"));

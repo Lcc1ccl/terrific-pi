@@ -27,10 +27,10 @@ footer() {
   git rev-parse HEAD
   node --test --experimental-strip-types --test-reporter=spec --test-name-pattern='compaction' packages/interface/statusline/tests/{render,lifecycle,configure,widgets-setup-component}.test.ts
   echo 'Focus scope: tmux active/inactive window; no macOS compositor or app focus simulation.'
-  for theme in light dark ink-paper-light ink-paper-dark; do
+  for theme in light dark ink-paper-light ink-paper-dark obsidian-mist-light obsidian-mist-dark; do
     : > "$out/$theme.ansi"
     mkdir -p "$home/$theme/themes"
-    cp "$PWD/themes/ink-paper-light.json" "$PWD/themes/ink-paper-dark.json" "$home/$theme/themes/"
+    cp "$PWD/themes/"*.json "$home/$theme/themes/"
     node - "$home/$theme" <<'JS'
 const { writeFileSync } = require('node:fs');
 const config = require('./config/examples/statusline.json');

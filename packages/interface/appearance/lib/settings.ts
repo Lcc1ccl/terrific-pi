@@ -47,9 +47,9 @@ class AppearanceSettings implements Component {
       { id: "settingsLanguage", label: copy.labels.settingsLanguage, currentValue: copy.language, values: ["English", "简体中文"] },
     ];
     this.list = new SettingsList(items, items.length, {
-      cursor: "→ ",
-      label: (text, selected) => selected ? this.theme.fg("accent", text) : text,
-      value: (text, selected) => selected ? this.theme.fg("accent", text) : this.theme.fg("muted", text),
+      cursor: this.theme.fg("accent", "→ "),
+      label: (text, selected) => selected ? this.theme.fg("text", this.theme.bold(text)) : text,
+      value: (text, selected) => selected ? this.theme.fg("text", text) : this.theme.fg("muted", text),
       description: (text) => this.theme.fg("muted", text),
       hint: (text) => this.theme.fg("dim", text),
     }, (id, newValue) => {

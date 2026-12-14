@@ -19,7 +19,11 @@ import { formatWidgetsPreviewLines } from "./widgets.ts";
 
 export type WidgetsSetupTheme = {
 	fg(color: string, text: string): string;
+	bg?(color: string, text: string): string;
 	bold?(text: string): string;
+	name?: string;
+	appearance?: "dark" | "light";
+	getColorMode?(): "truecolor" | "256color";
 };
 
 export type WidgetsSetupOptions = {
@@ -126,16 +130,25 @@ export class WidgetsSetupComponent {
 			for (let index = 0; index < this.items.length; index++) {
 				const item = this.items[index]!;
 				if (item.line !== line) continue;
-				const cursor = index === this.selected ? "›" : " ";
 				const box = item.enabled ? "[x]" : "[ ]";
-				const raw = `${cursor} ${box} ${item.id}`;
-				lines.push(truncateToWidth(index === this.selected ? th.fg("accent", raw) : th.fg("text", raw), width));
+				const body = `${box} ${item.id}`;
+				const renderedRow = index === this.selected
+					? (() => {
+						const label = th.fg("text", th.bold ? th.bold(body) : body);
+						const row = `${th.fg("accent", "›")} ${label}`;
+						return typeof th.bg === "function" ? th.bg("selectedBg", row) : row;
+					})()
+					: th.fg("text", `  ${body}`);
+				lines.push(truncateToWidth(renderedRow, width));
 			}
 		}
 
 		const previewLines = formatWidgetsPreviewLines(this.currentLines(), this.previewConfig, width, {
-			fg: (color, text) => th.fg(color === "dim" ? "muted" : color, text),
+			fg: (color, text) => th.fg(color, text),
 			bold: th.bold ? (text) => th.bold!(text) : undefined,
+			name: th.name,
+			appearance: th.appearance,
+			getColorMode: th.getColorMode ? () => th.getColorMode!() : undefined,
 		});
 		lines.push("", th.fg("dim", "mock:"));
 		for (const line of previewLines) lines.push(`  ${line}`);

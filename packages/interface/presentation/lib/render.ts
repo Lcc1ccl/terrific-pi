@@ -76,7 +76,7 @@ function coloredDiff(file: FileArtifact, theme: PresentationTheme): string {
 
 function coloredArtifactLine(file: FileArtifact, expanded: boolean, theme: PresentationTheme): string {
 	const source = expanded && file.sources.length > 0 ? theme.fg("dim", ` · ${file.sources.join(", ")}`) : "";
-	const preExisting = expanded && file.preExisting ? theme.fg("warning", " · pre-existing") : "";
+	const preExisting = expanded && file.preExisting ? theme.fg("dim", " · pre-existing") : "";
 	return `${theme.fg("muted", OPERATION_PREFIX[file.operation])} ${sanitizeArtifactLabel(file.path)}${coloredDiff(file, theme)}${source}${preExisting}`;
 }
 

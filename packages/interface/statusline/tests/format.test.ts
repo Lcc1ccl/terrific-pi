@@ -254,9 +254,9 @@ describe("formatToolActivity", () => {
 
 describe("formatFastBadge", () => {
 	it("keeps fast icons bright and plain labels quiet", () => {
-		assert.equal(formatFastBadge("", "emoji")?.parts[0]?.tone, "warn");
+		assert.equal(formatFastBadge("", "emoji")?.parts[0]?.tone, "fast");
 		for (const mode of ["nerd", "ascii"] as const) {
-			assert.equal(formatFastBadge("enabled", mode)?.parts[0]?.tone, "warn");
+			assert.equal(formatFastBadge("enabled", mode)?.parts[0]?.tone, "fast");
 		}
 		assert.equal(formatFastBadge("", "plain")?.parts[0]?.tone, "label");
 	});
@@ -267,7 +267,7 @@ describe("modeTone", () => {
 		assert.equal(modeTone("ASK"), "dim");
 		assert.equal(modeTone("plan"), "muted");
 		assert.equal(modeTone("Edit"), "value");
-		assert.equal(modeTone("AUTO"), "thinkingLow");
+		assert.equal(modeTone("AUTO"), "value");
 		assert.equal(modeTone("other"), "muted");
 		assert.equal(formatModeContent("EDIT").parts[0]?.tone, "value");
 	});

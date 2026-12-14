@@ -116,7 +116,7 @@ export function reviewPanel(
 				let body = theme.fg(/^(Failed:|Invalid )/.test(line) ? "error" : "text", text);
 				if (/^[AMD?]  /.test(text)) {
 					const stats = text.match(/(?<=  )(?:\+\d+ -\d+|[+-]\d+)$/)?.[0] ?? "";
-					body = theme.fg(text[0] === "D" ? "error" : "accent", theme.bold(text[0]!))
+					body = theme.fg(text[0] === "D" ? "error" : "muted", text[0]!)
 						+ theme.fg("text", text.slice(1, text.length - stats.length))
 						+ stats.replace(/[+-]\d+/g, stat => theme.fg(stat.startsWith("+") ? "success" : "error", stat));
 				}

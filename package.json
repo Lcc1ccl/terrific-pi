@@ -55,7 +55,9 @@
     ],
     "themes": [
       "./themes/ink-paper-dark.json",
-      "./themes/ink-paper-light.json"
+      "./themes/ink-paper-light.json",
+      "./themes/obsidian-mist-dark.json",
+      "./themes/obsidian-mist-light.json"
     ]
   },
   "terrificPi": {

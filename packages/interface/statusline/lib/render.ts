@@ -35,6 +35,9 @@ export type HostThemeColor =
 export interface HostTheme {
 	fg(color: HostThemeColor, text: string): string;
 	bold?(text: string): string;
+	name?: string;
+	appearance?: "dark" | "light";
+	getColorMode?(): "truecolor" | "256color";
 }
 
 export function formatWidgetSeparator(
@@ -100,10 +103,11 @@ function hostThemeColor(accent: Accent, tone: SegmentTone = "value"): HostThemeC
 		case "success":
 			return "success";
 		case "active":
-		case "model":
 			return "accent";
+		case "model":
 		case "branch":
 		case "cost":
+		case "fast":
 			return "text";
 		case "bar":
 		case "label":
@@ -118,8 +122,31 @@ function hostThemeColor(accent: Accent, tone: SegmentTone = "value"): HostThemeC
 	return accent === "dim" ? "dim" : accent === "progress" ? "accent" : "text";
 }
 
+function resolveFastAppearance(theme: HostTheme): "dark" | "light" | undefined {
+	if (theme.appearance === "dark" || theme.appearance === "light") return theme.appearance;
+	if (typeof theme.name === "string") {
+		if (theme.name === "light" || /(?:^|[-_])light$/i.test(theme.name)) return "light";
+		if (theme.name === "dark" || /(?:^|[-_])dark$/i.test(theme.name)) return "dark";
+	}
+	return undefined;
+}
+
+function colorizeFastGold(theme: HostTheme, text: string): string {
+	const appearance = resolveFastAppearance(theme);
+	if (!appearance) return theme.fg("text", text);
+	const mode = typeof theme.getColorMode === "function" ? theme.getColorMode() : undefined;
+	const isLight = appearance === "light";
+	if (mode === "256color") {
+		return `\x1b[38;5;${isLight ? 136 : 221}m${text}\x1b[39m`;
+	}
+	// Dedicated lightning gold (#e8cb62 dark / #7d5f00 light), isolated from warning amber.
+	return `\x1b[38;2;${isLight ? "125;95;0" : "232;203;98"}m${text}\x1b[39m`;
+}
+
 function colorizeText(theme: HostTheme, accent: Accent, text: string, tone: SegmentTone = "value"): string {
-	return theme.fg(hostThemeColor(accent, tone), stripTerminalControls(text));
+	const clean = stripTerminalControls(text);
+	if (tone === "fast") return colorizeFastGold(theme, clean);
+	return theme.fg(hostThemeColor(accent, tone), clean);
 }
 
 function colorizeSegment(theme: HostTheme, segment: WidgetSegment): string {

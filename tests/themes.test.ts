@@ -43,10 +43,18 @@ function contrast(a: string, b: string): number {
 	return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
-test("Ink & Paper dark and light themes satisfy Pi token schema, calm borders, and WCAG AA contrast", () => {
+function rgbDistance(a: string, b: string): number {
+	const ca = [1, 3, 5].map((index) => Number.parseInt(a.slice(index, index + 2), 16));
+	const cb = [1, 3, 5].map((index) => Number.parseInt(b.slice(index, index + 2), 16));
+	return Math.hypot(ca[0]! - cb[0]!, ca[1]! - cb[1]!, ca[2]! - cb[2]!);
+}
+
+test("bundled dark and light themes satisfy Pi token schema, decoupled semantic colors, and WCAG AA contrast", () => {
 	for (const [file, name, appearance] of [
 		["themes/ink-paper-dark.json", "ink-paper-dark", "dark"],
 		["themes/ink-paper-light.json", "ink-paper-light", "light"],
+		["themes/obsidian-mist-dark.json", "obsidian-mist-dark", "dark"],
+		["themes/obsidian-mist-light.json", "obsidian-mist-light", "light"],
 	] as const) {
 		const theme = JSON.parse(readFileSync(join(ROOT, file), "utf8"));
 		assert.equal(theme.name, name);
@@ -54,16 +62,39 @@ test("Ink & Paper dark and light themes satisfy Pi token schema, calm borders, a
 		for (const token of REQUIRED_COLORS) {
 			resolveColor(theme, token);
 		}
-		assert.notEqual(resolveColor(theme, "border"), resolveColor(theme, "accent"));
-		assert.notEqual(resolveColor(theme, "borderMuted"), resolveColor(theme, "accent"));
-		assert.notEqual(resolveColor(theme, "thinkingMax"), resolveColor(theme, "error"));
+		const accent = resolveColor(theme, "accent");
+		const warning = resolveColor(theme, "warning");
+		const error = resolveColor(theme, "error");
+		assert.notEqual(resolveColor(theme, "border"), accent);
+		assert.notEqual(resolveColor(theme, "borderMuted"), accent);
+		assert.notEqual(resolveColor(theme, "mdCode"), warning);
+		assert.notEqual(resolveColor(theme, "syntaxNumber"), warning);
+
+		const thinkingTiers = [
+			"thinkingOff", "thinkingMinimal", "thinkingLow", "thinkingMedium",
+			"thinkingHigh", "thinkingXhigh", "thinkingMax",
+		].map((token) => ({ token, color: resolveColor(theme, token) }));
+		for (const { token, color } of thinkingTiers) {
+			assert.notEqual(color, accent, `${name}.${token} must stay distinct from accent`);
+			assert.notEqual(color, warning, `${name}.${token} must stay distinct from warning`);
+			assert.notEqual(color, error, `${name}.${token} must stay distinct from error`);
+			assert.ok(rgbDistance(color, accent) >= 28, `${name}.${token} too close to accent: ${rgbDistance(color, accent).toFixed(1)}`);
+		}
+		for (let i = 1; i < thinkingTiers.length; i++) {
+			const prev = thinkingTiers[i - 1]!;
+			const cur = thinkingTiers[i]!;
+			assert.ok(
+				rgbDistance(prev.color, cur.color) >= 15,
+				`${name}: ${prev.token} -> ${cur.token} step too narrow (${rgbDistance(prev.color, cur.color).toFixed(1)})`,
+			);
+		}
 
 		const pageBg = theme.vars[theme.export.pageBg] ?? theme.export.pageBg;
 		const surfaceBg = resolveColor(theme, "userMessageBg");
 		for (const fgToken of [
 			"text", "mdHeading", "muted", "dim", "thinkingText",
 			"thinkingOff", "thinkingMinimal", "thinkingLow", "thinkingMedium", "thinkingHigh", "thinkingXhigh", "thinkingMax",
-			"mdLinkUrl", "syntaxComment", "toolOutput", "toolDiffContext",
+			"mdCode", "mdCodeBlockBorder", "mdLinkUrl", "syntaxComment", "syntaxNumber", "toolOutput", "toolDiffContext",
 			"accent", "success", "warning", "error",
 		]) {
 			const fg = resolveColor(theme, fgToken);

@@ -21,6 +21,8 @@ const EXTENSIONS = [
 const THEMES = [
 	"./themes/ink-paper-dark.json",
 	"./themes/ink-paper-light.json",
+	"./themes/obsidian-mist-dark.json",
+	"./themes/obsidian-mist-light.json",
 ];
 
 function readJson(path: string): Record<string, any> {

@@ -12,7 +12,11 @@ type ProfileOrderBinding =
 
 export interface ProfileOrderOptions {
 	profiles: readonly ModelProfile[];
-	theme: { fg(color: string, text: string): string };
+	theme: {
+		fg(color: string, text: string): string;
+		bg?(color: string, text: string): string;
+		bold?(text: string): string;
+	};
 	keybindings: {
 		matches(data: string, binding: ProfileOrderBinding): boolean;
 		getKeys?(binding: ProfileOrderBinding): string[];
@@ -66,14 +70,17 @@ export class ProfileOrderComponent {
 
 	render(width: number): string[] {
 		const th = this.theme;
+		const bold = (value: string) => typeof th.bold === "function" ? th.bold(value) : value;
 		const lines = [
-			th.fg("accent", "Profile hotkey order"),
+			th.fg("text", bold("Profile hotkey order")),
 			th.fg("dim", `${this.key("tui.select.up", "up")}/${this.key("tui.select.down", "down")} select · ${this.key("tui.editor.cursorLeft", "left")}/${this.key("tui.editor.cursorRight", "right")} move · ${this.key("tui.select.confirm", "enter")} save · ${this.key("tui.select.cancel", "escape")} back`),
 			"",
 			...this.profiles.map((profile, index) => {
 				const hotkey = index < 9 ? `Alt+${index + 1}` : "none";
-				const row = `${index === this.selected ? "›" : " "} ${hotkey.padEnd(5)}  ${profile.alias}  ${profile.provider}/${profile.model} · ${profile.thinking}`;
-				return index === this.selected ? th.fg("accent", row) : th.fg("text", row);
+				const body = `${hotkey.padEnd(5)}  ${profile.alias}  ${profile.provider}/${profile.model} · ${profile.thinking}`;
+				if (index !== this.selected) return th.fg("text", `  ${body}`);
+				const selectedRow = `${th.fg("accent", "›")} ${th.fg("text", bold(body))}`;
+				return typeof th.bg === "function" ? th.bg("selectedBg", selectedRow) : selectedRow;
 			}),
 		];
 		return lines.map((line) => truncateToWidth(line, width));

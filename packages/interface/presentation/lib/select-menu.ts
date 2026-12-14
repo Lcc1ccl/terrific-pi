@@ -21,7 +21,7 @@ export function selectMenu(ctx: ExtensionContext, title: string, options: string
 			selectedText,
 			description: (text) => theme.fg("muted", text),
 			scrollInfo: (text) => theme.fg("dim", text),
-			noMatch: (text) => theme.fg("warning", text),
+			noMatch: (text) => theme.fg("muted", text),
 		});
 		let selectedIndex = 0;
 		const move = (direction: -1 | 1) => {

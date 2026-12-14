@@ -16,7 +16,7 @@ const config = join(dir, 'tmux.conf');
 writeFileSync(config, 'set -g extended-keys on\nset -g extended-keys-format csi-u\nset -g default-terminal tmux-256color\nset -s set-clipboard off\n');
 mkdirSync(join(dir, 'fixtures'));
 mkdirSync(join(dir, 'themes'));
-for (const file of ['ink-paper-dark.json', 'ink-paper-light.json']) {
+for (const file of ['ink-paper-dark.json', 'ink-paper-light.json', 'obsidian-mist-dark.json', 'obsidian-mist-light.json']) {
   copyFileSync(join(root, 'themes', file), join(dir, 'themes', file));
 }
 const tmux = (...args) => execFileSync('tmux', ['-L', socket, '-f', config, ...args], { encoding: 'utf8' });
@@ -75,7 +75,7 @@ function fixture(path, scenario, maxModel = false) {
     assistant(editFiles.map(file => ({ type: 'toolCall', id: file, name: 'edit', arguments: { path: editDir + file } })), 'toolUse');
     for (const file of editFiles) message('toolResult', { toolName: 'edit', toolCallId: file, isError: true,
       content: text(`Could not find the exact text in ${editDir}${file}. The old text must match exactly including all whitespace and newlines.`) });
-  } else if (scenario === 'normal') {
+  } else if (scenario === 'normal' || scenario === 'polish') {
     const calls = [['grep', { path: 'src', pattern: 'formatDate' }], ['read', { path: 'src/clock.ts' }], ['read', { path: 'src/calendar.ts' }], ['ls', { path: 'test' }], ['read', { path: 'src/旧版/date.ts' }], ['edit', { path: 'src/clock.ts' }]];
     assistant(calls.map(([name, args], i) => ({ type: 'toolCall', id: `t${i}`, name, arguments: args })), 'toolUse');
     calls.forEach(([toolName], i) => message('toolResult', { toolName, toolCallId: `t${i}`, isError: i === 4, content: text(i === 4 ? 'ENOENT' : `result-${i}`) }));
@@ -92,15 +92,19 @@ function fixture(path, scenario, maxModel = false) {
     assistant(missing.map((path, i) => ({ type: 'toolCall', id: `missing-${i}`, name: 'read', arguments: { path } })), 'toolUse');
     missing.forEach((path, i) => message('toolResult', { toolName: 'read', toolCallId: `missing-${i}`, isError: true, content: text(`ENOENT: no such file or directory, open '${join(dir, path)}'`) }));
   }
-  assistant(text(scenario === 'empty' ? '| File | Result |\n| --- | --- |\n| date.ts | 区域日期格式 |\n\nCalendar ready for review.' : 'Calendar ready for review.'));
+  assistant(text(
+    scenario === 'empty' ? '| File | Result |\n| --- | --- |\n| date.ts | 区域日期格式 |\n\nCalendar ready for review.' :
+    scenario === 'polish' ? 'Check `GoToWindow`:\n```ts\nconst ok = true, n = 42;\n```\nCalendar ready for review.' :
+    'Calendar ready for review.',
+  ));
   writeFileSync(path, entries.map(entry => JSON.stringify(entry)).join('\n') + '\n');
 }
 
 async function check(theme, scenario, mode) {
   const empty = scenario === 'empty';
-  const inkPaper = theme.startsWith('ink-paper-');
+  const inkPaper = theme.startsWith('ink-paper-') || theme.startsWith('obsidian-mist-');
   const path = join(dir, 'fixtures', `${mode}-${theme}-${scenario}.jsonl`);
-  fixture(path, scenario === 'polish' ? 'normal' : scenario, inkPaper);
+  fixture(path, scenario, inkPaper);
   writeFileSync(join(dir, 'settings.json'), JSON.stringify({
     tuiMode: mode, theme, quietStartup: true,
     ...(inkPaper ? { defaultProvider: 'anthropic', defaultModel: 'claude-opus-4-6', defaultThinkingLevel: 'max' } : {}),
@@ -365,7 +369,7 @@ for (const theme of ['dark', 'light']) {
   await check(theme, 'empty', 'fullscreen');
   await check(theme, 'edits', 'fullscreen');
 }
-for (const theme of ['ink-paper-dark', 'ink-paper-light']) {
+for (const theme of ['ink-paper-dark', 'ink-paper-light', 'obsidian-mist-dark', 'obsidian-mist-light']) {
   await check(theme, 'phase', 'fullscreen');
   await check(theme, 'normal', 'fullscreen');
   await check(theme, 'empty', 'fullscreen');
@@ -386,20 +390,30 @@ function decode(shot) {
     light: { ink: [0, 0, 0], paper: [255, 255, 255] },
     'ink-paper-dark': {
       ink: [216, 214, 207], paper: [20, 21, 23],
-      muted: [164, 167, 174], borderMuted: [51, 55, 64], thinkingMax: [212, 163, 99], bashMode: [130, 179, 141],
+      muted: [164, 167, 174], dim: [132, 136, 146], teal: [132, 179, 176], borderMuted: [51, 55, 64], thinkingMax: [217, 146, 194], bashMode: [130, 179, 141],
       accent: [127, 166, 201], selectedBg: [37, 40, 48], error: [207, 122, 120],
     },
     'ink-paper-light': {
       ink: [38, 37, 34], paper: [246, 244, 238],
-      muted: [83, 80, 73], borderMuted: [203, 198, 185], thinkingMax: [133, 83, 16], bashMode: [50, 105, 68],
+      muted: [83, 80, 73], dim: [107, 103, 94], teal: [46, 107, 107], borderMuted: [203, 198, 185], thinkingMax: [150, 63, 126], bashMode: [50, 105, 68],
       accent: [54, 98, 138], selectedBg: [226, 222, 211], error: [163, 64, 64],
+    },
+    'obsidian-mist-dark': {
+      ink: [210, 215, 227], paper: [22, 24, 30],
+      muted: [158, 166, 188], dim: [132, 140, 163], teal: [127, 179, 196], borderMuted: [52, 57, 72], thinkingMax: [217, 145, 195], bashMode: [126, 184, 158],
+      accent: [123, 159, 214], selectedBg: [41, 45, 58], error: [207, 126, 138],
+    },
+    'obsidian-mist-light': {
+      ink: [37, 41, 54], paper: [244, 245, 248],
+      muted: [77, 84, 104], dim: [98, 105, 125], teal: [44, 104, 124], borderMuted: [194, 199, 212], thinkingMax: [148, 60, 124], bashMode: [45, 112, 87],
+      accent: [58, 100, 163], selectedBg: [221, 225, 235], error: [163, 68, 84],
     },
   }[shot.theme];
   const { ink, paper } = palette;
   const sameRgb = (a, b) => a && b && a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
   let fg = ink, bg = paper, bold = false;
   let minimum = Infinity, marker = Infinity;
-  let sawMax = false, sawCalmEditorBorder = false, sawPathLeafText = false, sawModelAccent = false, sawBashBorder = false, sawAccentArrow = false, sawFailedGlyphError = false, sawFailedTitleText = false, sawMutedScroll = false;
+  let sawMax = false, sawCalmEditorBorder = false, sawPathLeafText = false, sawModelAccent = false, sawInlineCodeTeal = false, sawCodeFenceDim = false, sawCodeNumberTeal = false, sawBashBorder = false, sawAccentArrow = false, sawFailedGlyphError = false, sawFailedTitleText = false, sawMutedScroll = false;
   assert.ok(shot.rows.length <= shot.height);
   const rows = shot.rows.map(row => {
     const text = stripVTControlCharacters(row);
@@ -429,8 +443,11 @@ function decode(shot) {
         if (shot.view === 'polish-max') {
           if (text.includes(basename(dir)) && part.includes('╭') && sameRgb(fg, palette.borderMuted)) sawCalmEditorBorder = true;
           if (text.includes(basename(dir)) && part.includes(basename(dir)) && bold && sameRgb(fg, ink)) sawPathLeafText = true;
-          if (text.includes('claude-opus-4-6 max') && part.includes('claude-opus-4-6') && bold && sameRgb(fg, palette.accent)) sawModelAccent = true;
+          if (text.includes('claude-opus-4-6 max') && part.includes('claude-opus-4-6') && bold && sameRgb(fg, ink)) sawModelAccent = true;
           if (text.includes('claude-opus-4-6 max') && part.includes('max') && sameRgb(fg, palette.thinkingMax)) sawMax = true;
+          if (text.includes('GoToWindow') && part.includes('GoToWindow') && sameRgb(fg, palette.teal)) sawInlineCodeTeal = true;
+          if (text.includes('```ts') && part.includes('ts') && sameRgb(fg, palette.dim)) sawCodeFenceDim = true;
+          if (text.includes('const ok = true') && part.includes('42') && sameRgb(fg, palette.teal)) sawCodeNumberTeal = true;
         }
         if (shot.view === 'bash-indented' && text.includes(basename(dir)) && part.includes('╭') && sameRgb(fg, palette.bashMode)) {
           sawBashBorder = true;
@@ -449,7 +466,7 @@ function decode(shot) {
       const measure = /^(phase|continued)/.test(shot.view) ? /▸|▾|联网研究|摘要|附件|本阶段|目标继续|首轮检查|✓ |○ |● |taskboard inspect/.test(text) :
         shot.view === 'long-input' ? /↑ \d+ more/.test(text) :
         shot.view === 'menu' ? /Presentation configuration|→ |navigate/.test(text) :
-        shot.view === 'polish-max' || shot.view === 'bash-indented' ? /claude-opus-4-6 max|▎/.test(text) :
+        shot.view === 'polish-max' || shot.view === 'bash-indented' ? /claude-opus-4-6 max|▎|GoToWindow|```ts|const ok = true/.test(text) :
         isReview ? (review >= 0 && x > review && x < shot.width - 2 && text.includes(' │')) :
         /▎|Search formatDate|src\/clock.ts · src|Read failed|date-picker|▸ Date format|请选择日期格式|Files 28 changed|✗ Edit:|Could not find the exact text/.test(text);
       const a = luminance(fg), b = luminance(bg);
@@ -471,8 +488,11 @@ function decode(shot) {
     if (shot.view === 'polish-max') {
       assert.ok(sawCalmEditorBorder, `${shot.label}: expected borderMuted on editor top rail at max thinking`);
       assert.ok(sawPathLeafText, `${shot.label}: expected bold text RGB on path tail`);
-      assert.ok(sawModelAccent, `${shot.label}: expected bold accent RGB on model name`);
+      assert.ok(sawModelAccent, `${shot.label}: expected bold text RGB on model name`);
       assert.ok(sawMax, `${shot.label}: expected thinkingMax RGB on claude-opus-4-6 max`);
+      assert.ok(sawInlineCodeTeal, `${shot.label}: expected teal RGB on inline code GoToWindow`);
+      assert.ok(sawCodeFenceDim, `${shot.label}: expected dim RGB on fenced code block language label ts`);
+      assert.ok(sawCodeNumberTeal, `${shot.label}: expected teal RGB on syntax number 42`);
     }
     if (shot.view === 'bash-indented') assert.ok(sawBashBorder, `${shot.label}: expected bashMode RGB on indented !ls`);
     if (shot.view === 'long-input') assert.ok(sawMutedScroll, `${shot.label}: expected muted RGB on scroll indicator ↑ N more`);
@@ -489,7 +509,7 @@ function decode(shot) {
   return { label: shot.label, rows, paper, width: shot.width, height: shot.height };
 }
 const cells = shots.map(decode);
-assert.equal(report.verified?.length, 10, `expected all 10 ink-paper RGB checks to execute: ${JSON.stringify(report.verified)}`);
+assert.equal(report.verified?.length, 20, `expected all 20 bundled-theme RGB checks to execute: ${JSON.stringify(report.verified)}`);
 execFileSync('swift', ['scripts/ui-sheet.swift', join(out, 'ui-contact-sheet.png')], { input: JSON.stringify(cells) });
 writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2));
 console.log(`${report.cases.length} viewports; ${shots.length} frames; contrast`, report.contrast);

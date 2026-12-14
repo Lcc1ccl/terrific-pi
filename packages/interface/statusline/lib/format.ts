@@ -310,7 +310,7 @@ export function formatFastBadge(value: string | undefined, iconMode: IconMode = 
 		return content([{ text: "fast", tone: "label" }]);
 	}
 	const text = resolved === "emoji" ? value : resolveGlyphs(iconMode).fast;
-	return content([{ text, tone: "warn" }]);
+	return content([{ text, tone: "fast" }]);
 }
 
 export function formatQuotaWindowLabel(windowSeconds: number | undefined, fallback: string): string {
@@ -553,7 +553,7 @@ export function formatRunMetric(
 		case "runDuration":
 			return content([
 				{ text: `${label(glyphs.done, "run")} `, tone: "label" },
-				{ text: formatRunMetricDuration(view.totalMs), tone: "value" },
+				...numericParts(formatRunMetricDuration(view.totalMs)),
 			]);
 		case "runTokens":
 			if (!view.usageAvailable) {
@@ -561,10 +561,10 @@ export function formatRunMetric(
 			}
 			return content([
 				{ text: `${label(glyphs.input, "in")} `, tone: "label" },
-				{ text: formatTokensCompact(view.inputTokens ?? 0), tone: "value" },
+				...numericParts(formatTokensCompact(view.inputTokens ?? 0)),
 				{ text: " · ", tone: "dim" },
 				{ text: `${label(glyphs.output, "out")} `, tone: "label" },
-				{ text: formatTokensCompact(view.outputTokens ?? 0), tone: "value" },
+				...numericParts(formatTokensCompact(view.outputTokens ?? 0)),
 			]);
 		case "runStalls":
 			if (view.stallMs <= 0) return undefined;
@@ -608,15 +608,15 @@ export function thinkingLevelTone(level: string): SegmentTone {
 }
 
 /**
- * Mode badge tones — quiet risk ladder (no success/warn/accent; those steal focus):
- * ASK dim · PLAN muted · EDIT value · AUTO thinkingLow (soft ambient only).
+ * Mode badge tones — quiet risk ladder (pure grayscale; no semantic/thinking color borrowing):
+ * ASK dim · PLAN muted · EDIT value · AUTO value.
  */
 export function modeTone(mode: string): SegmentTone {
 	switch (mode.trim().toUpperCase()) {
 		case "ASK": return "dim";
 		case "PLAN": return "muted";
 		case "EDIT": return "value";
-		case "AUTO": return "thinkingLow";
+		case "AUTO": return "value";
 		default: return "muted";
 	}
 }

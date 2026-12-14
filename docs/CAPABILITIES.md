@@ -17,7 +17,7 @@ This document is the current capability map for the core `terrific-pi` distribut
 | Runtime | auxiliary | `/aux`, `aux_summarize`, `web_research`, `git_finalize` | Bounded side-model routes and canonical usage |
 | Runtime | btw | `/btw` | Isolated no-tool side-channel Q&A |
 
-The root Pi manifest loads these ten extension entries and ships the `ink-paper-dark` / `ink-paper-light` theme pair (`themes/`).
+The root Pi manifest loads these ten extension entries and ships the `ink-paper-dark` / `ink-paper-light` and `obsidian-mist-dark` / `obsidian-mist-light` theme pairs (`themes/`).
 
 ## Ownership Contracts
 

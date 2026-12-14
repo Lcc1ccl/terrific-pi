@@ -10,6 +10,8 @@ let themes: [(name: String, bg: [Double])] = [
     ("dark", [0, 0, 0]),
     ("ink-paper-light", [246, 244, 238]),
     ("ink-paper-dark", [20, 21, 23]),
+    ("obsidian-mist-light", [244, 245, 248]),
+    ("obsidian-mist-dark", [22, 24, 30]),
 ]
 let column = 760
 let height = 60 * states.count

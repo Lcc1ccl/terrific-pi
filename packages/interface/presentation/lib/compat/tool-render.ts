@@ -443,7 +443,7 @@ function explorationSummary(
 	}
 	if (reads.length) parts.push(`Read ${reads.length} file${reads.length === 1 ? "" : "s"}`);
 	if (lists.length) parts.push(`List ${path(lists[0]!)}${lists.length > 1 ? ` +${lists.length - 1}` : ""}`);
-	const header = `${color(theme, "success", "•")} ${parts.join(color(theme, "muted", " · "))}`;
+	const header = `${color(theme, "muted", "•")} ${parts.join(color(theme, "muted", " · "))}`;
 	const lines = [truncateToWidth(header, width, "…")];
 	const paths = [...new Set((reads.length ? reads : searches).map(path))];
 	if (!paths.length || width < 6) return lines;
@@ -674,7 +674,7 @@ function readTree(
 		: 0;
 	const marker = active
 		? color(theme, "accent", SPINNER[Math.floor(Math.max(0, elapsed) / 200) % SPINNER.length] ?? "⠋")
-		: color(theme, members.some((state) => state.isError) ? "warning" : "success", "•");
+		: color(theme, members.some((state) => state.isError) ? "warning" : "muted", "•");
 	const rows: Array<ToolState | string> = members.length <= 7
 		? members
 		: [...members.slice(0, 5), `… ${members.length - 6} more paths`, members.at(-1)!];
